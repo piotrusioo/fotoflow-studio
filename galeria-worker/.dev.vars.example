@@ -1,0 +1,6 @@
+# Skopiuj ten plik jako .dev.vars (nie jest commitowany do Gita).
+# W produkcji ustaw te sekrety przez:
+#   npx wrangler secret put ADMIN_TOKEN
+#   npx wrangler secret put SESSION_SECRET
+ADMIN_TOKEN=dev-jezyk-admin-token-change-me
+SESSION_SECRET=dev-jezyk-session-secret-change-me

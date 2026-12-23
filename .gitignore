@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.fotoflow_cache/
+.gdrive/
+.local_brand_kit/
+brand_kit_*/
+.DS_Store
+Thumbs.db

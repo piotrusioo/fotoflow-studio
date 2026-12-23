@@ -1,0 +1,46 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "jezyk-galeria",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "vars": {
+    "STUDIO_NAME": "Moje Studio Fotografia",
+    "STUDIO_TAGLINE": "Naturalne światło, prawdziwe emocje i ponadczasowe reportaże ślubne",
+    "GALLERY_SUBDOMAIN_PREFIX": "galeria."
+  },
+  // Secrets (NEVER commit here):
+  //   npx wrangler secret put ADMIN_TOKEN
+  //   npx wrangler secret put SESSION_SECRET
+  // For local dev, copy .dev.vars.example to .dev.vars
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jezyk-galeria-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "PHOTOS",
+      "bucket_name": "jezyk-galeria-photos"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+# Opcjonalne rozszerzenia (instalowane tylko jeśli chcesz jeszcze dokładniejsze
+# grupowanie semantyczne AI i detekcję mrugnięć MediaPipe oraz natywne okno):
+# pip install -r requirements-ai.txt
+pywebview>=5.3.0
+mediapipe>=0.10.14
+open-clip-torch>=2.29.0

@@ -1,0 +1,1121 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>jeżyk — Pracownia RAW · Lightroom · Galeria</title>
+  <meta name="description" content="Lokalny program fotograficzny do automatycznej selekcji RAW, lekkiej obróbki w 16 dopasowanych profilach stylu, eksportu XMP oraz publikacji w jeżyk Galeria i na Dysku Google." />
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon-64.png?v=10" />
+  <link rel="shortcut icon" href="/static/icon.ico?v=10" />
+  <link rel="apple-touch-icon" sizes="512x512" href="/static/logo.png?v=10" />
+  <link rel="stylesheet" href="/static/styles.css?v=19" />
+</head>
+<body>
+  <!-- GÓRNY PASEK MODUŁÓW (Lightroom / Capture One) -->
+  <header class="studio-topbar">
+    <div class="studio-brand">
+      <img class="studio-logo" src="/static/logo.png?v=10" alt="jeżyk" />
+      <h1 class="studio-name">jeżyk</h1>
+      <span class="version-pill" id="app-version-pill" title="Wersja programu jeżyk">v1.0 · 23.12.2026</span>
+      <span class="studio-sub">RAW · Lightroom · Galeria</span>
+    </div>
+
+    <nav class="module-nav" aria-label="Moduły pracowni">
+      <button class="module-btn active" id="mod-studio" data-module="studio">Pracownia</button>
+      <button class="module-btn" id="mod-grid" data-module="grid">Siatka (G)</button>
+      <button class="module-btn" id="mod-crm" data-module="crm">Sesje i Finanse <span id="crm-alert-dot" class="crm-alert-dot" style="display:none;"></span></button>
+      <button class="module-btn" id="mod-profiles" data-module="profiles">Profile stylu</button>
+      <button class="module-btn" id="mod-integrations" data-module="integrations">Galerie &amp; Dysk</button>
+      <button class="module-btn" id="mod-guide" data-module="guide">Poradnik (?)</button>
+      <span class="nav-indicator" id="nav-indicator" aria-hidden="true"></span>
+    </nav>
+
+    <div class="topbar-right">
+      <button class="btn btn-xs" id="btn-check-update" type="button" title="Sprawdź nowe poprawki w GitHub">Aktualizuj</button>
+      <div class="local-badge" title="Obróbka i selekcja działają w 100% lokalnie na komputerze — brak płatnych API i abonamentów">
+        <span class="local-dot"></span>
+        <span>0 zł · Lokalnie · <span id="compute-device">CPU</span></span>
+      </div>
+    </div>
+  </header>
+
+  <div class="update-banner" id="update-banner" style="display:none;" role="status">
+    <span class="update-banner-dot"></span>
+    <span id="update-banner-text">Dostępna aktualizacja programu jeżyk</span>
+    <div class="update-banner-actions">
+      <button class="btn btn-xs btn-accent" id="btn-banner-update" type="button">Zainstaluj teraz</button>
+      <button class="btn btn-xs" id="btn-banner-dismiss" type="button">Później</button>
+    </div>
+  </div>
+
+  <main class="studio-body">
+    <!-- GŁÓWNA 3-PANELOWA PRACOWNIA -->
+    <section class="studio-view active" id="view-studio">
+      <!-- LEWY PANEL: FOLDER RAW + 5 PROFILI STYLU + FILTRY -->
+      <aside class="pane-left">
+        <div class="insp-section">
+          <button class="insp-head" type="button" data-accordion>
+            <span>Folder RAW (Katalog)</span>
+            <span class="insp-chevron">▾</span>
+          </button>
+          <div class="insp-body">
+            <div class="ctrl-row">
+              <div class="input-inline">
+                <input type="text" id="input-folder" placeholder="Ścieżka do folderu RAW..." />
+                <button class="btn btn-xs" id="btn-pick-input" type="button" title="Wybierz folder na dysku">Otwórz</button>
+              </div>
+            </div>
+            <div class="input-inline" style="margin-bottom:6px;">
+              <button class="btn btn-xs" id="btn-add-folder" type="button" style="flex:1;" title="Dodaj kolejny folder (np. z drugiego dysku lub karty SD)">+ Dodaj folder (inny dysk)</button>
+            </div>
+            <div id="multi-folders-list" class="multi-folders-list" style="display:none;"></div>
+            <div class="ctrl-row">
+              <label class="chk-row" title="Wczyta wszystkie zdjęcia z podfolderów (np. 35mm i 85mm albo dwa aparaty) chronologicznie po EXIF">
+                <input type="checkbox" id="opt-subfolders" />
+                <span>Uwzględnij podfoldery (np. 35 + 85)</span>
+              </label>
+            </div>
+            <div class="input-inline">
+              <button class="btn btn-xs" id="btn-scan-input" type="button" style="flex:1;">Wczytaj podgląd folderów</button>
+            </div>
+            <div id="saved-reviews-wrap" class="recent-folders" style="display:none;"></div>
+            <div id="recent-folders-wrap" class="recent-folders" style="display:none;"></div>
+            <div id="camera-offsets-wrap" class="camera-offsets" style="display:none;"></div>
+            <div class="folder-stats" id="folder-stats"></div>
+          </div>
+        </div>
+
+        <div class="insp-section">
+          <button class="insp-head" type="button" data-accordion>
+            <span>Profile stylu (<span id="profiles-count-badge">16</span>)</span>
+            <span class="insp-chevron">▾</span>
+          </button>
+          <div class="insp-body">
+            <div class="preset-cat-bar" id="preset-cat-bar"></div>
+            <div class="preset-list" id="preset-list"></div>
+            <button class="btn btn-xs btn-block" id="btn-compare-5" type="button" style="margin-top:9px;">
+              Porównaj wszystkie style
+            </button>
+          </div>
+        </div>
+
+        <div class="insp-section">
+          <button class="insp-head" type="button" data-accordion>
+            <span>Filtry selekcji</span>
+            <span class="insp-chevron">▾</span>
+          </button>
+          <div class="insp-body">
+            <div class="filter-list" id="filter-list">
+              <button class="filter-row active" data-filter="all" type="button">
+                <span>Wszystkie w sesji</span>
+                <span class="filter-count" id="cnt-all">0</span>
+              </button>
+              <button class="filter-row" data-filter="selected" type="button">
+                <span>Wybrane (P)</span>
+                <span class="filter-count" id="cnt-selected">0</span>
+              </button>
+              <button class="filter-row" data-filter="rejected" type="button">
+                <span>Odrzucone (X)</span>
+                <span class="filter-count" id="cnt-rejected">0</span>
+              </button>
+              <button class="filter-row" data-filter="bw" type="button">
+                <span>Czarno-białe (B)</span>
+                <span class="filter-count" id="cnt-bw">0</span>
+              </button>
+              <button class="filter-row" data-filter="favorites" type="button">
+                <span>Zajawka ★ (F)</span>
+                <span class="filter-count" id="cnt-fav">0</span>
+              </button>
+            </div>
+            <div class="scene-filter-bar" id="scene-filter-bar" style="display:none;"></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ŚRODEK: CIEMNIA (LUPA PRZED/PO · PORÓWNAJ 5 STYLÓW · SIATKA · FILMSTRIP) -->
+      <section class="pane-center">
+        <div class="stage-toolbar">
+          <div class="toolbar-group">
+            <button class="tool-btn active" id="mode-loupe" type="button" title="Widok Lupy (E)">Lupa (E)</button>
+            <button class="tool-btn" id="mode-grid" type="button" title="Siatka zdjęć (G)">Siatka (G)</button>
+            <button class="tool-btn" id="mode-burst" type="button" title="Porównaj najbliższe klatki serii obok siebie (C)">Seria (C)</button>
+            <button class="tool-btn" id="mode-compare5" type="button" title="Porównaj wszystkie profile stylu obok siebie (5)">Style (5)</button>
+            <button class="tool-btn active" id="btn-toggle-split" type="button" title="Skrót: Spacja">Przed / Po</button>
+            <button class="tool-btn" id="btn-toggle-zoom" type="button" title="Powiększenie 1:1 (Z) · Ctrl+Scroll / gest szczypania: płynny zoom pod kursorem (100%–300%)">100% (Z)</button>
+            <button class="tool-btn" id="btn-zoom-eyes" type="button" title="Przybliż 1:1 prosto na wykrytą twarz/oczy (Skrót: A — powtórz by przełączyć twarz)">Oczy 1:1 (A)</button>
+          </div>
+
+          <div class="stage-readout" id="stage-readout">Wybierz folder ze zdjęciami RAW po lewej stronie, aby rozpocząć</div>
+
+          <div class="toolbar-group" id="photo-flag-bar">
+            <button class="tool-btn flag-pick" id="btn-flag-pick" type="button" title="Wybierz zdjęcie (P)">✓ Wybrane</button>
+            <button class="tool-btn flag-reject" id="btn-flag-reject" type="button" title="Odrzuć zdjęcie (X)">✕ Odrzuć</button>
+            <button class="tool-btn" id="btn-flag-bw" type="button" title="Przełącz B&W (B)">B&amp;W</button>
+            <button class="tool-btn flag-fav" id="btn-flag-fav" type="button" title="Dodaj do paczki Zajawka / Social Media (F)">★</button>
+          </div>
+        </div>
+
+        <div class="stage-canvas-wrap" id="stage-canvas-wrap">
+          <div class="stage-hud" id="stage-hud" aria-hidden="true"></div>
+          <!-- Ekran startowy (gdy nie wybrano jeszcze folderu RAW lub filtr jest pusty) -->
+          <div class="stage-empty" id="stage-empty">
+            <img class="stage-empty-logo" src="/static/logo.png?v=10" alt="jeżyk" />
+            <h3 id="stage-empty-title">Wybierz folder ze zdjęciami RAW</h3>
+            <p id="stage-empty-sub">Obsługuje Sony .ARW, Canon .CR3/.CR2, Nikon .NEF, Fuji .RAF oraz JPG — 100% lokalnie (0 zł).</p>
+            <button class="btn btn-accent" id="btn-empty-open" type="button">Otwórz folder ze zdjęciami</button>
+          </div>
+
+          <!-- Widok Lupy z bezpośrednim suwakiem Przed / Po i trybem 1:1 (Z) -->
+          <div class="loupe-container" id="loupe-container" style="display:none;">
+            <img class="loupe-img" id="loupe-after" alt="Zdjęcie po obróbce" crossorigin="anonymous" />
+            <div class="loupe-before-clip" id="loupe-before-clip">
+              <img id="loupe-before" alt="Zdjęcie przed obróbką" crossorigin="anonymous" />
+            </div>
+            <div class="split-handle" id="split-handle" title="Przeciągnij w lewo/prawo, aby porównać Przed i Po">
+              <div class="split-line"></div>
+              <div class="split-knob">◂▸</div>
+            </div>
+            <span class="loupe-pill left" id="pill-before">Przed</span>
+            <span class="loupe-pill right" id="pill-after">Po · Kryształ Poranka</span>
+            <span class="loupe-loading" id="loupe-loading">Renderuję 16-bit RAW...</span>
+          </div>
+
+          <!-- Widok porównania wszystkich profili stylu obok siebie -->
+          <div class="compare5-wrap" id="compare5-wrap" style="display:none;">
+            <div class="compare5-bar" id="compare5-bar"></div>
+            <div class="compare5-grid" id="compare5-grid"></div>
+          </div>
+
+          <!-- Widok porównania serii obok siebie (C) -->
+          <div class="burst-compare-grid" id="burst-compare-grid" style="display:none;"></div>
+
+          <!-- Widok siatki (Contact Sheet) -->
+          <div class="contact-grid" id="contact-grid" style="display:none;"></div>
+        </div>
+
+        <!-- Pasek postępu przetwarzania na żywo -->
+        <div class="live-progress" id="live-progress">
+          <div class="lp-row">
+            <span id="lp-stage">Przetwarzanie...</span>
+            <span id="lp-pct" style="color:var(--accent); font-variant-numeric:tabular-nums;">0%</span>
+          </div>
+          <div class="lp-track">
+            <div class="lp-fill" id="lp-fill"></div>
+          </div>
+          <div style="margin-top:4px; font-size:11px; color:var(--text-dim);" id="lp-msg"></div>
+        </div>
+
+        <!-- Dolny pasek miniatur (Filmstrip jak w Lightroom Classic) -->
+        <div class="filmstrip" id="filmstrip" aria-label="Pasek miniatur sesji"></div>
+      </section>
+
+      <!-- PRAWY PANEL: HISTOGRAM RGB + OBRÓBKA + SELEKCJA AI + EKSPORT GALERIA/XMP/DYSK -->
+      <aside class="pane-right">
+        <div class="histogram-box">
+          <canvas class="histogram-canvas" id="histogram-canvas" width="286" height="78"></canvas>
+          <div class="histogram-meta">
+            <span id="hist-ev">Auto EV: +0.22</span>
+            <span id="hist-wb">WB: neutralny</span>
+            <span id="hist-angle">Kąt: 0.0°</span>
+          </div>
+        </div>
+
+        <div class="pane-right-scroll">
+          <!-- Sekcja 1: Podstawowa obróbka -->
+          <div class="insp-section">
+            <button class="insp-head" type="button" data-accordion>
+              <span>Obróbka i kadrowanie</span>
+              <span class="insp-chevron">▾</span>
+            </button>
+            <div class="insp-body">
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <label for="edit-intensity">Intensywność profilu</label>
+                  <span class="ctrl-val"><span id="edit-intensity-val">75</span>%</span>
+                </div>
+                <input type="range" id="edit-intensity" min="20" max="120" step="5" value="75" />
+              </div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <label for="denoise-strength" title="Filtr sterowany Guided Filter: usuwa szum kolorowy bez rozmazania i chroni rzęsy/detale">Odszumianie ISO (zero rozmazania)</label>
+                  <span class="ctrl-val"><span id="denoise-strength-val">50</span>%</span>
+                </div>
+                <input type="range" id="denoise-strength" min="0" max="100" step="5" value="50" />
+              </div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <label for="photo-ev-slider">Korekta ekspozycji (bieżące zdjęcie)</label>
+                  <span class="ctrl-val" id="photo-ev-val">0.00 EV</span>
+                </div>
+                <input type="range" id="photo-ev-slider" min="-2.0" max="2.0" step="0.1" value="0" />
+              </div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <label for="photo-angle-slider">Ręczne prostowanie (°)</label>
+                  <span class="ctrl-val" id="photo-angle-val">0.0°</span>
+                </div>
+                <input type="range" id="photo-angle-slider" min="-10" max="10" step="0.2" value="0" />
+              </div>
+
+              <div class="ctrl-row" style="display:flex;gap:6px;">
+                <button class="btn btn-xs" id="btn-rot-left" type="button" style="flex:1;" title="Obróć 90° w lewo ([)">↺ 90°</button>
+                <button class="btn btn-xs" id="btn-rot-right" type="button" style="flex:1;" title="Obróć 90° w prawo (])">↻ 90°</button>
+              </div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label"><span>Proporcje kadru</span></div>
+                <div class="seg c3" id="aspect-ratio-seg">
+                  <button type="button" class="seg-item active" data-val="3:2">3:2</button>
+                  <button type="button" class="seg-item" data-val="4:5">4:5 IG</button>
+                  <button type="button" class="seg-item" data-val="1:1">1:1</button>
+                </div>
+              </div>
+
+              <details class="fine-adjust-box">
+                <summary>Dostrajanie zdjęcia (Temp / Tint / Światła / Cienie)</summary>
+                <div style="padding-top:8px;">
+                  <div class="ctrl-row">
+                    <div class="ctrl-label">
+                      <label for="photo-temp-slider">Temperatura</label>
+                      <span class="ctrl-val" id="photo-temp-val">0</span>
+                    </div>
+                    <input type="range" id="photo-temp-slider" min="-25" max="25" step="1" value="0" />
+                  </div>
+                  <div class="ctrl-row">
+                    <div class="ctrl-label">
+                      <label for="photo-tint-slider">Tint (zieleń ◂▸ magenta)</label>
+                      <span class="ctrl-val" id="photo-tint-val">0</span>
+                    </div>
+                    <input type="range" id="photo-tint-slider" min="-25" max="25" step="1" value="0" />
+                  </div>
+                  <div class="ctrl-row">
+                    <div class="ctrl-label">
+                      <label for="photo-hi-slider">Światła (suknia / niebo)</label>
+                      <span class="ctrl-val" id="photo-hi-val">0</span>
+                    </div>
+                    <input type="range" id="photo-hi-slider" min="-100" max="100" step="5" value="0" />
+                  </div>
+                  <div class="ctrl-row">
+                    <div class="ctrl-label">
+                      <label for="photo-sh-slider">Cienie</label>
+                      <span class="ctrl-val" id="photo-sh-val">0</span>
+                    </div>
+                    <input type="range" id="photo-sh-slider" min="-100" max="100" step="5" value="0" />
+                  </div>
+                  <div class="ctrl-row">
+                    <div class="ctrl-label">
+                      <label for="photo-con-slider">Kontrast</label>
+                      <span class="ctrl-val" id="photo-con-val">0</span>
+                    </div>
+                    <input type="range" id="photo-con-slider" min="-25" max="25" step="1" value="0" />
+                  </div>
+                  <div class="ctrl-row" style="margin-top:4px;">
+                    <input type="text" id="save-profile-name" placeholder="Nazwa nowego profilu (np. Sala wieczór)" />
+                  </div>
+                  <div class="fine-actions">
+                    <button class="btn btn-xs" id="btn-reset-fine" type="button" title="Zeruj korekty bieżącego zdjęcia">Reset</button>
+                    <button class="btn btn-xs" id="btn-sync-scene" type="button" title="Skopiuj te suwaki na wszystkie zdjęcia w tej scenie">Na scenę</button>
+                    <button class="btn btn-xs btn-accent" id="btn-save-as-profile" type="button" title="Zapisz obecne suwaki jako nowy profil">Zapisz profil</button>
+                  </div>
+                  <div style="display:flex;gap:5px;margin-top:5px;">
+                    <button class="btn btn-xs" id="btn-sync-selected" type="button" style="flex:1;">Na wybrane</button>
+                    <button class="btn btn-xs" id="btn-sync-all" type="button" style="flex:1;">Na całą sesję</button>
+                  </div>
+                </div>
+              </details>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <label for="bw-ratio">Udział Auto B&amp;W (bez grupowych 3+)</label>
+                  <span class="ctrl-val"><span id="bw-ratio-val">10</span>%</span>
+                </div>
+                <input type="range" id="bw-ratio" min="0" max="30" step="5" value="10" />
+              </div>
+
+              <div class="ctrl-row">
+                <label class="chk-row">
+                  <input type="checkbox" id="opt-bw-pairs" />
+                  <span>Pary Kolor + B&amp;W dla wybranych portretów</span>
+                </label>
+              </div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label"><span>Prostowanie i proporcje 3:2 / 2:3</span></div>
+                <div class="seg c3" id="crop-mode-seg">
+                  <button type="button" class="seg-item active" data-val="straighten_only">Prostuj 3:2</button>
+                  <button type="button" class="seg-item" data-val="smart_crop_32">Lekki kadr</button>
+                  <button type="button" class="seg-item" data-val="none">Bez zmian</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sekcja 2: Selekcja AI -->
+          <div class="insp-section">
+            <button class="insp-head" type="button" data-accordion>
+              <span>Selekcja AI (Reportaż)</span>
+              <span class="insp-chevron">▾</span>
+            </button>
+            <div class="insp-body">
+              <div class="ctrl-row">
+                <div class="ctrl-label">
+                  <label for="target-count">Docelowa liczba zdjęć</label>
+                  <span class="ctrl-val"><span id="target-count-val">135</span> szt.</span>
+                </div>
+                <input type="range" id="target-count" min="10" max="1500" step="5" value="135" />
+              </div>
+
+              <div class="ctrl-row chk-grid">
+                <label class="chk-row"><input type="checkbox" id="opt-blur" checked /><span>Ostrość oczu</span></label>
+                <label class="chk-row"><input type="checkbox" id="opt-blinks" checked /><span>Mrugnięcia</span></label>
+                <label class="chk-row"><input type="checkbox" id="opt-bursts" checked /><span>Serie (bursts)</span></label>
+                <label class="chk-row"><input type="checkbox" id="opt-chrono" checked /><span>Balans scen</span></label>
+              </div>
+
+              <div class="ctrl-row" style="margin-top:8px;">
+                <div class="ctrl-label"><span>Tryb przetwarzania</span></div>
+                <div class="seg" id="work-mode-seg">
+                  <button type="button" class="seg-item active" data-val="quick_review">Weryfikacja (2 min)</button>
+                  <button type="button" class="seg-item" data-val="full_auto">1-klik Automat</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sekcja 3: Eksport + jeżyk Galeria + Lightroom + Dysk Google -->
+          <div class="insp-section">
+            <button class="insp-head" type="button" data-accordion>
+              <span>Eksport · Galeria · Dysk</span>
+              <span class="insp-chevron">▾</span>
+            </button>
+            <div class="insp-body">
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="output-folder">Folder wyjściowy JPG (sRGB)</label></div>
+                <div class="input-inline">
+                  <input type="text" id="output-folder" placeholder="Domyślnie: obok folderu RAW" />
+                  <button class="btn btn-xs" id="btn-pick-output" type="button">Wybierz</button>
+                </div>
+              </div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="naming-mode">Nazwy plików</label></div>
+                <select id="naming-mode">
+                  <option value="chrono_with_orig">001_IMG_4821.jpg (chronologia + Lightroom)</option>
+                  <option value="chrono_simple">001.jpg (czysta numeracja)</option>
+                  <option value="original">IMG_4821.jpg (oryginał)</option>
+                </select>
+              </div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jpg-quality">Jakość JPG (sRGB 4:4:4)</label></div>
+                <select id="jpg-quality">
+                  <option value="95" selected>95% — Najwyższa ostrość (zalecane)</option>
+                  <option value="98">98% — Archiwalna (większy plik)</option>
+                  <option value="100">100% — Maksymalna</option>
+                  <option value="92">92% — Zbalansowana pod szybki upload</option>
+                </select>
+              </div>
+
+              <div class="ctrl-row">
+                <label class="chk-row" title="Zapisze dodatkowo ostre pliki 3000px do podfolderu Web_3000px (szybsze udostępnianie online)">
+                  <input type="checkbox" id="opt-web-copy" />
+                  <span>Kopia Web 3000px (+ oryginał)</span>
+                </label>
+              </div>
+
+              <div class="ctrl-row">
+                <label class="chk-row">
+                  <input type="checkbox" id="opt-split-scenes" />
+                  <span>Podziel eksport na podfoldery scen</span>
+                </label>
+              </div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="watermark-text">Znak wodny (tryb proofing)</label></div>
+                <input type="text" id="watermark-text" placeholder="np. Podgląd — nie kopiować (opcjonalnie)" />
+              </div>
+
+              <div style="display:flex;gap:5px;margin-bottom:8px;">
+                <button class="btn btn-xs" id="btn-export-favs" type="button" style="flex:1;" title="Szybki eksport samej paczki Zajawka ★ (2048px)">Tylko Zajawka ★</button>
+                <button class="btn btn-xs" id="btn-export-xmp" type="button" style="flex:1;" title="Błyskawicznie zapisz same pliki .xmp dla Lightrooma">Tylko .XMP</button>
+              </div>
+
+              <div class="ctrl-row">
+                <button class="btn btn-xs btn-block" id="btn-open-import-picks" type="button">Wklej listę wyborów klienta</button>
+              </div>
+
+              <div class="ctrl-row">
+                <label class="chk-row">
+                  <input type="checkbox" id="opt-xmp" checked />
+                  <span>Zapisz pliki .XMP obok RAW (Lightroom)</span>
+                </label>
+              </div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="xmp-conflict-mode">Jeśli istnieje już .XMP</label></div>
+                <select id="xmp-conflict-mode">
+                  <option value="backup" selected>Zrób kopię .xmp.bak (bezpiecznie)</option>
+                  <option value="skip">Pomiń istniejący plik .xmp</option>
+                  <option value="overwrite">Nadpisz istniejący .xmp</option>
+                </select>
+              </div>
+
+              <div class="ctrl-row">
+                <label class="chk-row">
+                  <input type="checkbox" id="opt-jezyk-galeria" />
+                  <span>Opublikuj w <strong>jeżyk Galeria</strong> (0 zł)</span>
+                </label>
+              </div>
+
+              <div id="jg-inline-fields" style="display:none; padding-left:18px; margin-bottom:10px;">
+                <div class="ctrl-row">
+                  <input type="text" id="jg-gallery-name" placeholder="Nazwa galerii (np. Sesja Ślubna)" />
+                </div>
+                <div class="ctrl-row">
+                  <input type="text" id="jg-gallery-pass" placeholder="Hasło klienta (puste = bez hasła)" />
+                </div>
+                <div style="font-size:10.5px; color:var(--text-muted);" id="jg-inline-status">
+                  Skonfiguruj adres i token w zakładce „Galerie &amp; Dysk”.
+                </div>
+              </div>
+
+              <div class="ctrl-row">
+                <label class="chk-row">
+                  <input type="checkbox" id="opt-gdrive" />
+                  <span>Wyślij kopię na Dysk Google #2</span>
+                </label>
+              </div>
+
+              <div id="gdrive-inline-fields" style="display:none; padding-left:18px;">
+                <select id="gdrive-folder-select">
+                  <option value="root">Mój dysk (katalog główny)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dolny pasek głównych akcji -->
+        <div class="action-dock">
+          <button class="btn btn-accent btn-block" id="btn-primary-action" type="button">
+            Uruchom selekcję i obróbkę
+          </button>
+          <div class="result-links" id="result-links">
+            <button class="btn btn-xs" id="btn-open-output" type="button">Folder</button>
+            <a class="btn btn-xs btn-accent" id="link-jezyk-galeria" href="#" target="_blank" rel="noopener" style="display:none;">jeżyk Galeria</a>
+            <a class="btn btn-xs" id="link-gdrive" href="#" target="_blank" rel="noopener" style="display:none;">Dysk Google</a>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- WIDOK: SESJE I FINANSE (Harmonogram, Albumy, Faktura/Bez faktury) -->
+    <section class="studio-view scroll-view" id="view-crm">
+      <div class="sub-container" style="max-width:1200px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
+          <div>
+            <h2 class="sub-title">Sesje, harmonogram i finanse</h2>
+            <p class="sub-lead" style="margin-bottom:0;">100% lokalnie w bazie SQLite poza folderem programu — bezpieczne przy aktualizacjach.</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-xs" id="btn-crm-privacy" type="button">👁 Ukryj kwoty</button>
+            <button class="btn btn-accent" id="btn-crm-new" type="button">+ Nowa sesja</button>
+          </div>
+        </div>
+
+        <div class="crm-subnav">
+          <button class="crm-tab-btn active" data-crm-tab="calendar" type="button">Kalendarz</button>
+          <button class="crm-tab-btn" data-crm-tab="list" type="button">Lista i statusy</button>
+          <button class="crm-tab-btn" data-crm-tab="finance" type="button">Finanse</button>
+          <button class="crm-tab-btn" data-crm-tab="settings" type="button">Ustawienia rozliczeń</button>
+        </div>
+
+        <div id="crm-panel-calendar">
+          <div class="studio-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <button class="btn btn-xs" id="crm-cal-prev" type="button">← Poprzedni</button>
+              <strong id="crm-cal-title" style="font-size:15px;"></strong>
+              <button class="btn btn-xs" id="crm-cal-next" type="button">Następny →</button>
+            </div>
+            <div id="crm-cal-grid" class="crm-cal-grid"></div>
+          </div>
+        </div>
+
+        <div id="crm-panel-list" style="display:none;">
+          <div class="studio-card" style="overflow-x:auto;">
+            <div id="crm-list-body"></div>
+          </div>
+        </div>
+
+        <div id="crm-panel-finance" style="display:none;">
+          <div class="studio-card">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
+              <select id="crm-fin-mode" style="width:auto;">
+                <option value="payment_date">Wg daty wpłaty (przepływ / podatek)</option>
+                <option value="session_date">Wg daty sesji (obłożenie sezonu)</option>
+              </select>
+              <input type="number" id="crm-fin-year" value="2026" style="width:82px;" />
+              <select id="crm-fin-period-type" style="width:auto;">
+                <option value="all">Cały rok</option>
+                <option value="quarter">Kwartał</option>
+                <option value="month">Miesiąc</option>
+              </select>
+              <input type="number" id="crm-fin-period-val" value="1" min="1" max="12" style="width:60px;" />
+              <div style="margin-left:auto;display:flex;gap:6px;">
+                <select id="crm-csv-filter" style="width:auto;">
+                  <option value="all">Wszystkie</option>
+                  <option value="invoice">Tylko z fakturą</option>
+                  <option value="no_invoice">Bez faktury</option>
+                </select>
+                <button class="btn btn-xs btn-accent" id="btn-crm-csv" type="button">Eksport CSV (Excel)</button>
+              </div>
+            </div>
+            <div id="crm-fin-kpis" class="crm-kpis"></div>
+            <div id="crm-limit-wrap" style="display:none;margin-top:14px;padding:12px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;"></div>
+          </div>
+          <div class="studio-card">
+            <h3>Zestawienie miesięczne</h3>
+            <div id="crm-monthly-table"></div>
+          </div>
+        </div>
+
+        <div id="crm-panel-settings" style="display:none;">
+          <div class="studio-card">
+            <h3>Limit przychodu i dane do szablonów wiadomości</h3>
+            <div class="two-col">
+              <div>
+                <label class="chk-row" style="margin-bottom:10px;">
+                  <input type="checkbox" id="crm-set-limit-en" />
+                  <span>Włącz pasek limitu przychodu (alert 80% / 95%)</span>
+                </label>
+                <div class="ctrl-row">
+                  <div class="ctrl-label"><label for="crm-set-limit-amt">Kwota limitu (zł)</label></div>
+                  <input type="number" id="crm-set-limit-amt" placeholder="np. 10800 lub 200000" />
+                </div>
+                <div class="ctrl-row">
+                  <div class="ctrl-label"><label for="crm-set-limit-per">Okres limitu</label></div>
+                  <select id="crm-set-limit-per">
+                    <option value="quarter">Kwartał</option>
+                    <option value="month">Miesiąc</option>
+                    <option value="year">Rok</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <div class="ctrl-row">
+                  <div class="ctrl-label"><label for="crm-set-bank">Numer konta do zadatków (do szablonów)</label></div>
+                  <input type="text" id="crm-set-bank" placeholder="00 0000 0000 0000 0000 0000 0000" />
+                </div>
+                <div class="ctrl-row">
+                  <div class="ctrl-label"><label for="crm-set-biz">Podpis w wiadomościach</label></div>
+                  <input type="text" id="crm-set-biz" placeholder="np. Pozdrawiam serdecznie, Moje Studio" />
+                </div>
+                <button class="btn btn-accent" id="btn-crm-save-settings" type="button">Zapisz ustawienia</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WIDOK: PROFILE STYLU I KALIBRATOR -->
+    <section class="studio-view scroll-view" id="view-profiles">
+      <div class="sub-container">
+        <h2 class="sub-title">Profile stylu — jeżyk</h2>
+        <p class="sub-lead">Kolekcja 16 gotowych profili stworzonych pod realne aparaty (Sony A7/Sigma Art, Canon R, Fuji, Leica, Nikon, klisze analogowe) i współczesny rynek fotografii oraz kalibrator własnego profilu.</p>
+
+        <div class="profiles-cat-bar" id="profiles-cat-bar"></div>
+        <div class="profiles-grid" id="profiles-grid"></div>
+
+        <div class="studio-card">
+          <h3>Skalibruj własny profil z gotowej paczki zdjęć (lub z par RAW + JPG)</h3>
+          <div class="two-col">
+            <div>
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="cal-name">Nazwa profilu</label></div>
+                <input type="text" id="cal-name" placeholder="np. Chrzciny — jasny kościół" />
+              </div>
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="cal-ref-folder">Folder z gotowymi, obrobionymi zdjęciami (20–50 JPG)</label></div>
+                <div class="input-inline">
+                  <input type="text" id="cal-ref-folder" placeholder="Ścieżka do folderu z gotowymi JPG" />
+                  <button class="btn btn-xs" id="btn-pick-cal-ref" type="button">Wybierz</button>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="cal-raw-folder">Opcjonalnie: folder z oryginalnymi RAW-ami do tych samych zdjęć</label></div>
+                <div class="input-inline">
+                  <input type="text" id="cal-raw-folder" placeholder="5–15 oryginalnych RAW-ów (najwyższa dokładność)" />
+                  <button class="btn btn-xs" id="btn-pick-cal-raw" type="button">Wybierz</button>
+                </div>
+              </div>
+              <div class="ctrl-row" style="margin-top:20px;">
+                <button class="btn btn-accent" id="btn-calibrate" type="button">Analizuj paczkę i utwórz profil</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WIDOK: JEŻYK GALERIA I DYSK GOOGLE -->
+    <section class="studio-view scroll-view" id="view-integrations">
+      <div class="sub-container" style="max-width:1160px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+          <div>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <h2 class="sub-title" style="margin:0;">jeżyk Galeria i Dysk Google</h2>
+              <span class="jg-conn-pill" id="jg-header-pill">Sprawdzanie połączenia...</span>
+            </div>
+            <p class="sub-lead" style="margin:4px 0 0;">Wygenerowane galerie klientów z datą utworzenia, odliczaniem dni ważności i odbiorem serduszek ♥ (Cloudflare R2 — 0 zł transferu).</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-xs" id="btn-jg-open-site" type="button">Portfolio / Wizytówka ↗</button>
+            <button class="btn btn-xs" id="btn-jg-refresh" type="button">↻ Odśwież</button>
+          </div>
+        </div>
+
+        <div class="crm-subnav" id="jg-subnav">
+          <button class="crm-tab-btn active" data-jg-tab="galleries" type="button">Wygenerowane galerie <span class="jg-tab-cnt" id="jg-tab-count">0</span></button>
+          <button class="crm-tab-btn" data-jg-tab="publish" type="button">+ Opublikuj folder</button>
+          <button class="crm-tab-btn" data-jg-tab="settings" type="button">Ustawienia &amp; Dysk Google</button>
+        </div>
+
+        <!-- PODZAKŁADKA 1: WYGENEROWANE GALERIE (domyślna, czysta, bez syfu) -->
+        <div id="jg-panel-galleries">
+          <div class="studio-card" id="jg-unconfigured-banner" style="display:none; border-color: rgba(201, 166, 107, 0.45);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+              <div>
+                <strong style="color:var(--text-main);">Połącz aplikację z serwerem jeżyk Galeria</strong>
+                <div style="font-size:12px; color:var(--text-dim); margin-top:4px;">Wpisz adres Workera (np. <code>http://127.0.0.1:8787</code>) i Admin Token w zakładce „Ustawienia &amp; Dysk Google”, aby zarządzać galeriami.</div>
+              </div>
+              <button class="btn btn-accent" id="btn-jg-goto-settings" type="button">Skonfiguruj połączenie →</button>
+            </div>
+          </div>
+
+          <div class="crm-kpis" id="jg-kpis" style="margin-bottom:14px;"></div>
+
+          <div class="studio-card" style="padding:14px 16px;">
+            <div class="jg-toolbar">
+              <div class="jg-filter-pills" id="jg-filter-pills">
+                <button class="jg-fbtn active" data-jg-filter="all" type="button">Wszystkie</button>
+                <button class="jg-fbtn" data-jg-filter="active" type="button">Aktywne</button>
+                <button class="jg-fbtn" data-jg-filter="expiring" type="button">Wygasają ≤ 14 dni</button>
+                <button class="jg-fbtn" data-jg-filter="expired" type="button">Wygasłe</button>
+              </div>
+              <div class="jg-toolbar-right">
+                <input type="text" id="jg-search" class="jg-search-input" placeholder="Szukaj galerii..." />
+                <select id="jg-sort" class="jg-sort-select" title="Sortowanie galerii">
+                  <option value="newest" selected>Najnowsze</option>
+                  <option value="expiring">Najpierw wygasające</option>
+                  <option value="title">Nazwa A–Z</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="jg-galleries-list" class="jg-galleries-list">
+              <div class="info-note">Wczytywanie listy wygenerowanych galerii...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PODZAKŁADKA 2: OPUBLIKUJ FOLDER JPG -->
+        <div id="jg-panel-publish" style="display:none;">
+          <div class="studio-card" style="max-width:760px;">
+            <h3 style="margin-top:0;">Publikuj gotowy folder JPG jednym kliknięciem</h3>
+            <p style="font-size:12px; color:var(--text-dim); margin-top:0; margin-bottom:14px;">Pobieranie pojedynczych zdjęć i paczki ZIP jest od razu włączone dla klienta. Możesz też publikować automatycznie prosto z Pracowni przy eksporcie.</p>
+
+            <div class="ctrl-row">
+              <div class="ctrl-label"><label for="jg-manual-folder">Folder z gotowymi zdjęciami JPG</label></div>
+              <div class="input-inline">
+                <input type="text" id="jg-manual-folder" placeholder="Ścieżka do folderu z wyeksportowanymi JPG..." />
+                <button class="btn btn-xs" id="btn-pick-jg-folder" type="button">Wybierz</button>
+              </div>
+            </div>
+
+            <div class="two-col" style="gap:10px; margin-bottom:8px;">
+              <div class="ctrl-row" style="margin-bottom:0;">
+                <div class="ctrl-label"><label for="jg-manual-name">Nazwa galerii</label></div>
+                <input type="text" id="jg-manual-name" placeholder="np. Sesja Ślubna 2026" />
+              </div>
+              <div class="ctrl-row" style="margin-bottom:0;">
+                <div class="ctrl-label"><label for="jg-manual-pass">Hasło klienta (opcjonalne)</label></div>
+                <input type="text" id="jg-manual-pass" placeholder="Zostaw puste, jeśli bez hasła" />
+              </div>
+            </div>
+
+            <div class="two-col" style="gap:10px; margin-bottom:14px;">
+              <div class="ctrl-row" style="margin-bottom:0;">
+                <div class="ctrl-label"><label for="jg-manual-session">Powiąż z sesją w Harmonogramie (opcjonalnie)</label></div>
+                <select id="jg-manual-session" title="Powiąż z sesją w Harmonogramie (auto-link galerii)">
+                  <option value="">Bez powiązania z sesją CRM</option>
+                </select>
+              </div>
+              <div class="ctrl-row" style="margin-bottom:0;">
+                <div class="ctrl-label"><label for="jg-manual-expiry">Czas trwania galerii (dni, 0 = bezterminowo)</label></div>
+                <input type="number" id="jg-manual-expiry" value="180" min="0" max="1825" placeholder="np. 180" />
+              </div>
+            </div>
+
+            <button class="btn btn-accent btn-block" id="btn-jg-upload-now" type="button">Opublikuj w jeżyk Galeria (szybki upload równoległy)</button>
+            <div class="info-note" id="jg-upload-result" style="display:none; margin-top:10px;"></div>
+          </div>
+        </div>
+
+        <!-- PODZAKŁADKA 3: USTAWIENIA POŁĄCZENIA I DYSK GOOGLE -->
+        <div id="jg-panel-settings" style="display:none;">
+          <div class="two-col" style="margin-bottom:16px;">
+            <div class="studio-card">
+              <h3>✦ Połączenie z jeżyk Galeria (Cloudflare R2)</h3>
+              <div class="info-note" id="jg-status-box" style="margin-bottom:12px;">Sprawdzanie konfiguracji jeżyk Galeria...</div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jg-endpoint-url">Adres serwera jeżyk Galeria (URL Workera lub własna domena)</label></div>
+                <input type="text" id="jg-endpoint-url" placeholder="np. http://127.0.0.1:8787 lub https://galeria.twojadomena.pl" />
+              </div>
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jg-admin-token">Admin Token (hasło dostępu API)</label></div>
+                <div class="input-inline">
+                  <input type="password" id="jg-admin-token" placeholder="Wpisz token (zostaw puste, aby zachować obecny)" />
+                  <button class="btn btn-xs" id="btn-jg-toggle-token" type="button">Pokaż</button>
+                </div>
+              </div>
+              <div class="two-col" style="gap:10px;">
+                <div class="ctrl-row">
+                  <div class="ctrl-label"><label for="jg-studio-name">Nazwa studia fotograficznego</label></div>
+                  <input type="text" id="jg-studio-name" placeholder="Moje Studio Fotografia" />
+                </div>
+                <div class="ctrl-row">
+                  <div class="ctrl-label"><label for="jg-default-expiry">Domyślna ważność (dni)</label></div>
+                  <input type="number" id="jg-default-expiry" value="180" min="0" max="1825" />
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">
+                <button class="btn btn-accent" id="btn-jg-save" type="button">Zapisz konfigurację</button>
+                <button class="btn" id="btn-jg-test" type="button">Testuj połączenie</button>
+              </div>
+            </div>
+
+            <div class="studio-card">
+              <h3>Dysk Google #2 (kopia gotowej paczki)</h3>
+              <div class="info-note" id="gdrive-status-box" style="margin-bottom:12px;">Sprawdzanie statusu Dysku Google...</div>
+
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="gdrive-creds-input">Plik klucza Google OAuth2 (credentials.json)</label></div>
+                <div class="input-inline">
+                  <input type="file" id="gdrive-creds-input" accept=".json" />
+                  <button class="btn btn-xs" id="btn-upload-creds" type="button">Zapisz</button>
+                </div>
+              </div>
+
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+                <button class="btn btn-accent" id="btn-gdrive-connect" type="button">Połącz z Dyskiem Google</button>
+                <button class="btn btn-danger" id="btn-gdrive-disconnect" type="button" style="display:none;">Rozłącz</button>
+              </div>
+
+              <div class="info-note">
+                <strong>Najprostsza opcja bez klucza API:</strong> jeśli używasz aplikacji <em>Dysk Google dla komputerów</em>, w Pracowni jako <strong>Folder wyjściowy</strong> wskaż folder na zamontowanym Dysku Google — zdjęcia zsynchronizują się automatycznie w tle.
+              </div>
+            </div>
+          </div>
+
+          <div class="studio-card" style="border-color: rgba(99, 168, 114, 0.35);">
+            <h3>100% lokalna pracownia + własna galeria — 0 zł opłat za transfer</h3>
+            <div class="info-note">
+              • <strong>Cała selekcja AI, czytanie RAW, 16-bitowa obróbka kolorów i eksport JPG/XMP działają wyłącznie na Twoim komputerze</strong> — bez abonamentów i płatnych API.<br />
+              • <strong>Własna galeria (jeżyk Galeria na Cloudflare R2)</strong> działa z <strong>0 zł opłat za transfer</strong> — klienci oglądają zdjęcia, zaznaczają serduszka ♥ i pobierają paczkę `.ZIP` w pełnej jakości.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- WIDOK: PORADNIK I SKRÓTY KLAWISZOWE -->
+    <section class="studio-view scroll-view" id="view-guide">
+      <div class="sub-container">
+        <div class="guide-hero">
+          <img class="guide-hero-logo" src="/static/logo.png?v=10" alt="jeżyk" />
+          <div>
+            <h2 class="sub-title">Poradnik, skróty i jak to działa</h2>
+            <p class="sub-lead" style="margin-bottom:0;">Wszystko pod ręką — od wczytania zdjęć z dwóch aparatów po eksport żyletki bez szumu do jeżyk Galeria i Lightroom Classic.</p>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="studio-card">
+            <h3>Skróty klawiszowe i mysz (w Pracowni)</h3>
+            <div class="shortcut-list">
+              <div class="shortcut-row"><kbd>Scroll</kbd><span>Poprzednie / następne zdjęcie w Lupie (oraz przewijanie paska miniatur)</span></div>
+              <div class="shortcut-row"><span class="shortcut-keys"><kbd>Ctrl</kbd>+<kbd>Scroll</kbd></span><span>Płynny <strong>zoom pod kursorem</strong> w Lupie (<code>Fit → 100% → 150% → 200% → 300%</code>) · na Mac także <strong>Cmd+Scroll</strong> i gest szczypania na touchpadzie (przeciągnij myszką, aby przesuwać kadr)</span></div>
+              <div class="shortcut-row"><span class="shortcut-keys"><kbd>←</kbd> <kbd>→</kbd></span><span>Poprzednie / następne zdjęcie</span></div>
+              <div class="shortcut-row"><kbd>Spacja</kbd><span>Włącz / wyłącz podział <strong>Przed / Po</strong></span></div>
+              <div class="shortcut-row"><kbd>Z</kbd><span>Powiększenie <strong>100% (1:1)</strong> — ostre piksele na HiDPI/Retina</span></div>
+              <div class="shortcut-row"><kbd>A</kbd><span><strong>Oczy 1:1</strong> — centruje Lupę prosto na twarzy (powtórz by przełączyć osobę)</span></div>
+              <div class="shortcut-row"><kbd>P</kbd><span>Oznacz jako <strong>Wybrane</strong></span></div>
+              <div class="shortcut-row"><kbd>X</kbd><span>Oznacz jako <strong>Odrzucone</strong></span></div>
+              <div class="shortcut-row"><kbd>B</kbd><span>Przełącz czarno-białe (<strong>B&amp;W</strong>)</span></div>
+              <div class="shortcut-row"><kbd>F</kbd><span>Dodaj / usuń z paczki <strong>Zajawka ★</strong> (Social Media 2048px)</span></div>
+              <div class="shortcut-row"><span class="shortcut-keys"><kbd>[</kbd> <kbd>]</kbd></span><span>Obrót zdjęcia o <strong>90°</strong> w lewo / w prawo</span></div>
+              <div class="shortcut-row"><kbd>Ctrl+Z</kbd><span><strong>Cofnij</strong> ostatnią zmianę flagi lub suwaków</span></div>
+              <div class="shortcut-row"><span class="shortcut-keys"><kbd>Ctrl+C</kbd> <kbd>V</kbd></span><span>Kopiuj / wklej korekty zdjęcia</span></div>
+              <div class="shortcut-row"><kbd>Shift+klik</kbd><span>Zaznacz wiele zdjęć w <strong>Siatce (G)</strong></span></div>
+              <div class="shortcut-row"><kbd>E</kbd><span>Przełącz na widok <strong>Lupy</strong></span></div>
+              <div class="shortcut-row"><kbd>G</kbd><span>Przełącz na widok <strong>Siatki</strong></span></div>
+              <div class="shortcut-row"><kbd>C</kbd><span><strong>Porównaj serię</strong> — 2–4 najbliższe klatki obok siebie</span></div>
+              <div class="shortcut-row"><kbd>5</kbd><span>Porównaj wszystkie <strong>profile stylu</strong> na bieżącym zdjęciu</span></div>
+              <div class="shortcut-row"><kbd>?</kbd><span>Otwórz / zamknij ten <strong>Poradnik</strong></span></div>
+            </div>
+          </div>
+
+          <div class="studio-card">
+            <h3>Praca krok po kroku (najkrótsza droga)</h3>
+            <div class="guide-steps">
+              <div class="guide-step"><strong>1. Wczytaj folder RAW (lub 2 dyski!)</strong> — kliknij <em>Otwórz</em> lub <em>+ Dodaj folder (inny dysk)</em>, aby połączyć karty SD / dyski chronologicznie z deduplikacją i korektą zegara per folder.</div>
+              <div class="guide-step"><strong>2. Wybierz styl na żywo</strong> — kliknij profil po lewej lub wciśnij <kbd>5</kbd>, żeby zobaczyć wszystkie style obok siebie. W razie potrzeby dostrój <em>Temp / Tint / Światła / Cienie / Kontrast</em>, prostowanie <code>±10°</code>, proporcje <code>3:2 / 4:5 / 1:1</code> i kliknij <em>Na scenę</em> / <em>Na wybrane</em> / <em>Na całą sesję</em>.</div>
+              <div class="guide-step"><strong>3. Uruchom selekcję AI</strong> — tryb <em>Weryfikacja (2 min)</em> odrzuca poruszenia, mrugnięcia i duplikaty w seriach (do 1500 szt.), dzieląc reportaż na sceny. Kliknij nazwę sceny dwukrotnie, aby ją nazwać; przerwaną selekcję wznowisz z przycisku <em>↺ Wznów</em>.</div>
+              <div class="guide-step"><strong>4. Szybki przegląd (scrollem!)</strong> — przewijaj zdjęcia kółkiem myszy, sprawdzaj ostrość oczu klawiszem <kbd>A</kbd>, serie klawiszem <kbd>C</kbd>, obracaj <kbd>[</kbd>/<kbd>]</kbd>, a topowe ujęcia na „zajawkę na już” oznaczaj gwiazdką <kbd>F</kbd>.</div>
+              <div class="guide-step"><strong>5. Eksport, wysyłka i Sesje i Finanse</strong> — użyj <em>Tylko Zajawka ★</em>, <em>Tylko .XMP</em> lub pełnego eksportu sRGB 4:4:4 (opcjonalny znak wodny proofing, kopia Web 3000px, bezpieczne <code>.xmp.bak</code>). W zakładce <strong>Sesje i Finanse</strong> prowadzisz kalendarz, albumy, faktury/bez faktury i wpłaty (SQLite poza folderem programu).</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="studio-card">
+            <h3>Jakość zdjęć i redukcja szumu (zero rozmazania)</h3>
+            <div class="info-note">
+              • <strong>Pełny 16-bitowy pipeline RAW (LibRaw)</strong> — bez artefaktów <code>half_size</code>. Podgląd w Lupie używa pełnoklatkowego demozaikowania <code>DHT</code>, a eksport pełnej rozdzielczości algorytmu <code>DCB</code> z dokładną krzywą transferu sRGB.<br />
+              • <strong>Odszumianie Guided Filter (O(N), float32)</strong> — na wysokim ISO usuwa najpierw kolorowe plamki w chrominancji (<code>Cb/Cr</code>) przy <strong>100% nietkniętej ostrości luminancji Y</strong>. Delikatne wygładzanie ziarna w Y włącza się wyłącznie w ciemnych, gładkich partiach — rzęsy, oczy i faktura sukni pozostają ostre bez „plastikowej” skóry.<br />
+              • <strong>Wyostrzanie adaptacyjne do ISO</strong> — miękki próg (estymator szumu Immerkaera) automatycznie rośnie przy wysokim ISO, żeby wyostrzać wyłącznie krawędzie, nie szum.<br />
+              • <strong>Eksport JPG 4:4:4 sRGB ICC</strong> — brak utraty ostrości na czerwieniach, koronkach i detalach skóry. Na ekranach Retina/HiDPI zoom <kbd>Z</kbd> mapuje dokładnie 1 piksel zdjęcia = 1 fizyczny piksel monitora.
+            </div>
+          </div>
+
+          <div class="studio-card">
+            <h3>Sprytne funkcje i bezpieczeństwo pracy</h3>
+            <div class="info-note">
+              • <strong>Bezpieczne pliki .XMP</strong> — domyślnie przed nadpisaniem istniejącego pliku z ręcznej edycji Lightrooma program tworzy kopię zapasową <code>.xmp.bak</code> (możesz też wybrać <em>Pomiń</em>).<br />
+              • <strong>Zajawka na już (★ / <kbd>F</kbd>)</strong> — wszystkie oznaczone gwiazdką ujęcia automatycznie trafiają dodatkowo do podfolderu <code>00_Zajawka_SocialMedia</code> (ostre 2048px sRGB pod Instagram/Messenger).<br />
+              • <strong>Wznawianie uploadu jeżyk Galeria</strong> — program zapisuje manifest SHA-256 wysłanych plików (<code>.jezyk_galeria_uploaded.json</code>); przy przerwaniu internetu dosyła wyłącznie brakujące zdjęcia.<br />
+              • <strong>Adaptacyjny RAM + Aktualizacje</strong> — dla aparatów 45–61 MP liczba wątków eksportu automatycznie spada do 2, aby laptop nie zwolnił. Przycisk <strong>Aktualizuj</strong> w górnym pasku sprawdza nowe poprawki w GitHubie.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: Karta sesji (Harmonogram + Albumy + Finanse) -->
+  <div class="modal-backdrop" id="ses-modal-backdrop" style="display:none;">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="ses-modal-title">Nowa sesja</h3>
+        <button class="btn btn-xs" id="btn-ses-close" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="two-col">
+          <div class="ctrl-row"><div class="ctrl-label"><label>Klient / Para</label></div><input type="text" id="ses-client-name" placeholder="np. Imię i nazwisko klienta / pary" /></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div class="ctrl-row"><div class="ctrl-label"><label>Kategoria</label></div>
+              <select id="ses-category">
+                <option value="wedding">Ślub / Wesele</option><option value="christening">Chrzest</option>
+                <option value="communion">Komunia</option><option value="family">Rodzinna / Plener</option>
+                <option value="engagement">Narzeczeńska</option><option value="newborn">Noworodkowa</option>
+                <option value="event">Event / 18-stka</option>
+              </select>
+            </div>
+            <div class="ctrl-row"><div class="ctrl-label"><label>Status</label></div>
+              <select id="ses-status">
+                <option value="inquiry">Zapytanie</option><option value="confirmed">Potwierdzona</option>
+                <option value="shot">Po sesji</option><option value="editing">W obróbce</option>
+                <option value="teaser_sent">Zajawka wysłana</option><option value="gallery_ready">Galeria gotowa</option>
+                <option value="delivered">Oddana i rozliczona</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="two-col">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div class="ctrl-row"><div class="ctrl-label"><label>Telefon</label></div><input type="text" id="ses-client-phone" /></div>
+            <div class="ctrl-row"><div class="ctrl-label"><label>E-mail</label></div><input type="text" id="ses-client-email" /></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div class="ctrl-row"><div class="ctrl-label"><label>Termin zajawki</label></div><input type="date" id="ses-teaser-deadline" /></div>
+            <div class="ctrl-row"><div class="ctrl-label"><label>Termin oddania galerii</label></div><input type="date" id="ses-delivery-deadline" /></div>
+          </div>
+        </div>
+
+        <div class="modal-sec">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong>Terminy w kalendarzu (1 lub wiele dat)</strong>
+            <button class="btn btn-xs" id="btn-ses-add-date" type="button">+ Dodaj termin</button>
+          </div>
+          <div id="ses-dates-list"></div>
+        </div>
+
+        <div class="modal-sec">
+          <strong>Finanse i dokument</strong>
+          <div class="info-note" id="ses-balance-info" style="margin:6px 0 10px;"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div class="ctrl-row"><div class="ctrl-label"><label>Stawka za sesję (zł)</label></div><input type="number" id="ses-base-price" value="0" /></div>
+            <div class="ctrl-row"><div class="ctrl-label"><label>Dodatki / albumy (zł)</label></div><input type="number" id="ses-extra-fee" value="0" /></div>
+          </div>
+
+          <!-- Albumy -->
+          <div style="margin:8px 0;padding:10px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;">
+            <label class="chk-row" style="font-weight:600;">
+              <input type="checkbox" id="ses-has-albums" />
+              <span>📖 Z albumami / fotoalbumami</span>
+            </label>
+            <div id="ses-albums-fields" style="display:none;grid-template-columns:90px 1fr 120px 150px;gap:8px;margin-top:8px;">
+              <div class="ctrl-row"><div class="ctrl-label"><label>Ile sztuk</label></div><input type="number" id="ses-album-count" min="1" value="1" /></div>
+              <div class="ctrl-row"><div class="ctrl-label"><label>Format / opis</label></div><input type="text" id="ses-album-note" placeholder="np. 30×30 + 2× dla rodziców" /></div>
+              <div class="ctrl-row"><div class="ctrl-label"><label>Koszt (zł)</label></div><input type="number" id="ses-album-cost" min="0" value="0" /></div>
+              <div class="ctrl-row"><div class="ctrl-label"><label>Status</label></div>
+                <select id="ses-album-status">
+                  <option value="not_ordered">Nie zamówione</option><option value="printing">W druku</option>
+                  <option value="ready">Odebrane</option><option value="delivered">Przekazane</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div class="ctrl-row"><div class="ctrl-label"><label>Rozliczenie</label></div>
+              <select id="ses-billing-mode">
+                <option value="invoice">Faktura</option>
+                <option value="no_invoice">Bez faktury (gotówka / BLIK / ewidencja)</option>
+              </select>
+            </div>
+            <div class="ctrl-row"><div class="ctrl-label"><label>Inne koszty sesji (dojazd/dodatki, zł)</label></div><input type="number" id="ses-other-costs" value="0" /></div>
+          </div>
+
+          <div id="ses-invoice-fields" style="padding:10px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;margin-top:4px;">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;">
+              <div class="ctrl-row"><div class="ctrl-label"><label>Typ</label></div>
+                <select id="ses-inv-type"><option value="exempt">Zwolniona z VAT</option><option value="vat23">VAT 23%</option><option value="receipt">Rachunek</option></select>
+              </div>
+              <div class="ctrl-row"><div class="ctrl-label"><label>Nabywca</label></div>
+                <select id="ses-inv-buyer-type"><option value="b2c">Osoba prywatna</option><option value="b2b">Firma (NIP)</option></select>
+              </div>
+              <div class="ctrl-row"><div class="ctrl-label"><label>Status faktury</label></div>
+                <select id="ses-inv-status"><option value="to_issue">Do wystawienia</option><option value="issued">Wystawiona</option><option value="sent">Wysłana</option></select>
+              </div>
+              <div class="ctrl-row"><div class="ctrl-label"><label>Numer faktury</label></div><input type="text" id="ses-inv-number" placeholder="FV 1/2026" /></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;">
+              <div class="ctrl-row"><div class="ctrl-label"><label>Dane nabywcy</label></div><input type="text" id="ses-inv-buyer-name" placeholder="Imię Nazwisko / Firma" /></div>
+              <div class="ctrl-row" id="ses-inv-nip-wrap" style="display:none;"><div class="ctrl-label"><label>NIP</label></div><input type="text" id="ses-inv-nip" /></div>
+              <button class="btn btn-xs" id="btn-copy-inv" type="button" style="margin-bottom:10px;">Kopiuj do księgowości</button>
+            </div>
+            <div class="ctrl-row"><input type="text" id="ses-inv-address" placeholder="Adres nabywcy (opcjonalnie)" /></div>
+          </div>
+        </div>
+
+        <div class="modal-sec" id="ses-payments-section" style="display:none;">
+          <strong>Rejestr wpłat (raty)</strong>
+          <div id="ses-payments-list" style="margin:6px 0;"></div>
+          <div style="display:grid;grid-template-columns:100px 130px 110px 100px 1fr auto;gap:6px;">
+            <input type="number" id="pay-amount" placeholder="Kwota zł" />
+            <input type="date" id="pay-date" />
+            <select id="pay-kind"><option value="deposit">Zadatek</option><option value="installment">Zaliczka</option><option value="final">Dopłata</option><option value="extras">Dodatki / albumy</option></select>
+            <select id="pay-method"><option value="transfer">Przelew</option><option value="cash">Gotówka</option><option value="blik">BLIK</option></select>
+            <input type="text" id="pay-note" placeholder="Notatka" />
+            <button class="btn btn-xs btn-accent" id="btn-pay-add" type="button">+ Wpłata</button>
+          </div>
+        </div>
+
+        <div class="modal-sec">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong>Foldery RAW (możesz podpiąć kilka dysków) &amp; Galeria</strong>
+            <button class="btn btn-xs" id="btn-ses-add-folder" type="button">+ Dodaj folder RAW</button>
+          </div>
+          <div id="ses-folders-list"></div>
+          <div class="two-col" style="margin-top:8px;">
+            <input type="text" id="ses-gal-url" placeholder="Link do galerii klienta" />
+            <input type="text" id="ses-gal-pass" placeholder="Hasło galerii dla klienta" />
+          </div>
+        </div>
+
+        <div class="modal-sec">
+          <strong>Checklista i szablony wiadomości</strong>
+          <div id="ses-checklist" class="chk-grid" style="margin:6px 0 10px;"></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+            <button class="btn btn-xs" data-tpl="deposit" type="button">Kopiuj: Zadatek</button>
+            <button class="btn btn-xs" data-tpl="reminder" type="button">Kopiuj: Przypomnienie</button>
+            <button class="btn btn-xs" data-tpl="teaser" type="button">Kopiuj: Zajawka 48h</button>
+            <button class="btn btn-xs" data-tpl="gallery" type="button">Kopiuj: Gotowa galeria</button>
+          </div>
+          <textarea id="ses-notes" rows="2" placeholder="Notatki do sesji..."></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-danger" id="btn-ses-delete" type="button">Usuń</button>
+        <div style="display:flex;gap:6px;margin-left:auto;">
+          <button class="btn" id="btn-ses-export-ics" type="button">.ics do telefonu</button>
+          <button class="btn" id="btn-ses-open-studio" type="button">Otwórz w Pracowni</button>
+          <button class="btn btn-accent" id="btn-ses-save" type="button">Zapisz sesję</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Wklej wybory klienta -->
+  <div class="modal-backdrop" id="picks-modal-backdrop" style="display:none;">
+    <div class="modal-card" style="max-width:560px;">
+      <div class="modal-head">
+        <h3>Wklej listę zdjęć wybranych przez klienta</h3>
+        <button class="btn btn-xs" id="btn-picks-close" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12px;color:var(--text-dim);margin-top:0;">Wklej nazwy plików wybranych przez klienta (oddzielone przecinkiem, spacją lub nową linią) — program zaznaczy pasujące RAW-y.</p>
+        <textarea id="picks-raw-text" rows="7" placeholder="001_DSC00012.jpg, 004_DSC00019.jpg..."></textarea>
+        <label class="chk-row" style="margin-top:8px;">
+          <input type="checkbox" id="picks-reject-others" />
+          <span>Odrzuć pozostałe zdjęcia (zostaw tylko wybór klienta)</span>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-accent" id="btn-picks-apply" type="button" style="margin-left:auto;">Zaznacz pasujące zdjęcia</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Ważność galerii (przedłużenie / ustawienie daty) -->
+  <div class="modal-backdrop" id="jg-expiry-modal-backdrop" style="display:none;">
+    <div class="modal-card" style="max-width:460px;">
+      <div class="modal-head">
+        <h3 id="jg-exp-modal-title">Ważność galerii</h3>
+        <button class="btn btn-xs" id="btn-jg-exp-close" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="info-note" id="jg-exp-modal-info" style="margin-bottom:12px;"></div>
+        <div class="ctrl-label" style="margin-bottom:6px;"><label>Szybkie przedłużenie</label></div>
+        <div class="jg-exp-presets" id="jg-exp-presets">
+          <button class="btn btn-xs" type="button" data-exp-add="30">+30 dni</button>
+          <button class="btn btn-xs" type="button" data-exp-add="90">+90 dni</button>
+          <button class="btn btn-xs" type="button" data-exp-add="180">+180 dni</button>
+          <button class="btn btn-xs" type="button" data-exp-add="365">+1 rok</button>
+          <button class="btn btn-xs" type="button" data-exp-clear="1">Bezterminowo</button>
+        </div>
+        <div class="ctrl-row" style="margin-top:12px;">
+          <div class="ctrl-label"><label for="jg-exp-date-input">Lub wybierz dokładną datę wygaśnięcia (puste = bezterminowo)</label></div>
+          <input type="date" id="jg-exp-date-input" />
+          <div id="jg-exp-preview" style="margin-top:8px; min-height:22px; font-size:11.5px; color:var(--text-dim);"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" id="btn-jg-exp-cancel" type="button">Anuluj</button>
+        <button class="btn btn-accent" id="btn-jg-exp-save" type="button" style="margin-left:auto;">Zapisz ważność</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/static/app.js?v=19"></script>
+  <script src="/static/studio_crm.js?v=19"></script>
+</body>
+</html>

@@ -1,0 +1,513 @@
+import { env, SELF } from "cloudflare:test";
+import { beforeAll, describe, expect, it } from "vitest";
+import schemaSql from "../migrations/0001_init.sql?raw";
+
+const ADMIN_TOKEN = "dev-jezyk-admin-token-change-me";
+
+function adminHeaders(extra?: Record<string, string>): Record<string, string> {
+  return {
+    Authorization: `Bearer ${ADMIN_TOKEN}`,
+    ...(extra || {}),
+  };
+}
+
+function makeFakeJpeg(tag: string): Uint8Array {
+  const bytes = new TextEncoder().encode(`\xff\xd8\xff\xe0JEZYK_TEST_JPEG_${tag}\xff\xd9`);
+  return bytes;
+}
+
+describe("jeżyk Galeria + Portfolio Worker", () => {
+  beforeAll(async () => {
+    // Strip SQL line comments before splitting statements
+    const cleaned = schemaSql.replace(/--[^\n]*/g, "");
+    const statements = cleaned
+      .split(";")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    for (const stmt of statements) {
+      await env.DB.prepare(stmt).run();
+    }
+  });
+
+  it("renders editorial portfolio on / with neutral default studio profile (no personal PII)", async () => {
+    const res = await SELF.fetch("https://twojadomena.pl/");
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Moje Studio");
+    expect(html).toContain("+48 000 000 000");
+    expect(html).toContain("kontakt@twojadomena.pl");
+    expect(html).toContain("Polska · Plenery");
+    expect(html).toContain("Strefa Klienta");
+    expect(html).not.toContain("/brand/avatar.jpg");
+    expect(html).not.toContain("/brand/logo_light.jpg");
+    expect(html).not.toContain("/brand/hero_cover.jpg");
+  });
+
+  it("accepts public contact inquiry and rejects unauthorized admin calls", async () => {
+    const unauth = await SELF.fetch("https://twojadomena.pl/api/admin/ping");
+    expect(unauth.status).toBe(401);
+
+    const wrong = await SELF.fetch("https://twojadomena.pl/api/admin/ping", {
+      headers: { Authorization: "Bearer wrong-token" },
+    });
+    expect(wrong.status).toBe(401);
+
+    const ping = await SELF.fetch("https://twojadomena.pl/api/admin/ping", {
+      headers: adminHeaders(),
+    });
+    expect(ping.status).toBe(200);
+    const pingJson = await ping.json<{ ok: boolean; studio_name: string }>();
+    expect(pingJson.ok).toBe(true);
+    expect(pingJson.studio_name).toContain("Moje Studio");
+
+    const inq = await SELF.fetch("https://twojadomena.pl/api/public/contact", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Klient Testowy",
+        email: "klient@example.com",
+        event_date: "2026-08-22",
+        message: "Pytamy o reportaż ślubny!",
+      }),
+    });
+    expect(inq.status).toBe(201);
+  });
+
+  it("enforces password gate, download lock, heart favorites (no surcharge/limit), selected ZIP, full ZIP, expiry, and subdomain routing", async () => {
+    // 1. Create password-protected gallery with downloads initially locked
+    const createRes = await SELF.fetch("https://twojadomena.pl/api/admin/galleries", {
+      method: "POST",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        slug: "sesja-slubna",
+        title: "Sesja Ślubna",
+        subtitle: "Reportaż ślubny",
+        event_date: "2026-06-14",
+        location: "Plener",
+        password: "slub2026",
+        downloads_enabled: false,
+        studio_session_id: "ses_demo_1",
+        expires_at: "2027-12-31",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const createdJson = await createRes.json<Record<string, unknown>>();
+    expect(createdJson).not.toHaveProperty("package_limit");
+    expect(createdJson).not.toHaveProperty("extra_photo_price");
+
+    // 2. Upload 3 photos to R2 + D1
+    const photoPayloads: Array<{ name: string; bytes: Uint8Array; chapter: string; teaser: boolean; cover: boolean }> = [
+      { name: "001_DSC001.jpg", bytes: makeFakeJpeg("001"), chapter: "Przygotowania", teaser: true, cover: true },
+      { name: "002_DSC002.jpg", bytes: makeFakeJpeg("002"), chapter: "Ceremonia", teaser: true, cover: false },
+      { name: "003_DSC003.jpg", bytes: makeFakeJpeg("003"), chapter: "Wesele", teaser: false, cover: false },
+    ];
+    const uploadedIds: string[] = [];
+    for (let i = 0; i < photoPayloads.length; i++) {
+      const p = photoPayloads[i];
+      const fd = new FormData();
+      fd.append("full", new File([p.bytes], p.name, { type: "image/jpeg" }));
+      fd.append("thumb", new File([p.bytes], `thumb_${p.name}`, { type: "image/jpeg" }));
+      fd.append("filename", p.name);
+      fd.append("chapter", p.chapter);
+      fd.append("is_teaser", p.teaser ? "1" : "0");
+      fd.append("is_cover", p.cover ? "1" : "0");
+      fd.append("sort_order", String(i));
+      fd.append("width", "1600");
+      fd.append("height", "1067");
+
+      const upRes = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/sesja-slubna/photos", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: fd,
+      });
+      expect(upRes.status).toBe(201);
+      const upJson = await upRes.json<{ id: string }>();
+      uploadedIds.push(upJson.id);
+    }
+
+    // 3. Unauthenticated visit renders Password Gate with noindex header & blocks photo access
+    const gateRes = await SELF.fetch("https://twojadomena.pl/g/sesja-slubna");
+    expect(gateRes.status).toBe(200);
+    expect(gateRes.headers.get("X-Robots-Tag")).toContain("noindex");
+    const gateHtml = await gateRes.text();
+    expect(gateHtml).toContain("Galeria prywatna");
+    expect(gateHtml).toContain("Wejdź do galerii");
+
+    const blockedPhoto = await SELF.fetch(`https://twojadomena.pl/api/g/sesja-slubna/photos/${uploadedIds[0]}/full`);
+    expect(blockedPhoto.status).toBe(401);
+
+    // 4. Wrong password rejected, right password issues HttpOnly cookie
+    const badPw = await SELF.fetch("https://twojadomena.pl/api/g/sesja-slubna/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "wrong" }),
+    });
+    expect(badPw.status).toBe(401);
+
+    const goodPw = await SELF.fetch("https://twojadomena.pl/api/g/sesja-slubna/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "slub2026" }),
+    });
+    expect(goodPw.status).toBe(200);
+    const setCookie = goodPw.headers.get("Set-Cookie") || "";
+    expect(setCookie).toContain("jezyk_g_sesja-slubna=");
+    expect(setCookie).toContain("HttpOnly");
+    const cookieHeader = setCookie.split(";")[0];
+
+    // 5. Unlocked gallery HTML (also test subdomain routing!) — no package limits or surcharge copy
+    const unlockedRes = await SELF.fetch("https://galeria.twojadomena.pl/sesja-slubna", {
+      headers: { Cookie: cookieHeader },
+    });
+    expect(unlockedRes.status).toBe(200);
+    expect(unlockedRes.headers.get("X-Robots-Tag")).toContain("noindex");
+    const unlockedHtml = await unlockedRes.text();
+    expect(unlockedHtml).toContain("Otwórz galerię");
+    expect(unlockedHtml).toContain("Podgląd galerii");
+    expect(unlockedHtml).toContain('id="btn-filter-favs"');
+    expect(unlockedHtml).not.toContain("Pobieranie po rozliczeniu");
+    expect(unlockedHtml).not.toContain("Pakiet:");
+    expect(unlockedHtml).not.toContain("Dodatkowe:");
+    expect(unlockedHtml).not.toContain("dodatkowych");
+    expect(unlockedHtml).not.toContain("w pakiecie");
+
+    // 6. Downloads blocked while downloads_enabled === false
+    const lockedDl = await SELF.fetch(`https://twojadomena.pl/api/g/sesja-slubna/photos/${uploadedIds[0]}/download`, {
+      headers: { Cookie: cookieHeader },
+    });
+    expect(lockedDl.status).toBe(403);
+
+    const lockedZip = await SELF.fetch("https://twojadomena.pl/g/sesja-slubna/download.zip", {
+      headers: { Cookie: cookieHeader },
+    });
+    expect(lockedZip.status).toBe(403);
+
+    // 7. Heart favorites selection: select 2 of 3 photos (no surcharge/limit fields)
+    for (const pid of uploadedIds.slice(0, 2)) {
+      const selRes = await SELF.fetch("https://twojadomena.pl/api/g/sesja-slubna/toggle-selection", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+        body: JSON.stringify({ photo_id: pid, selected: true }),
+      });
+      expect(selRes.status).toBe(200);
+      const selBody = await selRes.json<Record<string, unknown>>();
+      expect(selBody).not.toHaveProperty("extra_count");
+      expect(selBody).not.toHaveProperty("extra_total");
+      expect(selBody).not.toHaveProperty("package_limit");
+    }
+
+    const submitRes = await SELF.fetch("https://twojadomena.pl/api/g/sesja-slubna/submit-selection", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+      body: JSON.stringify({ client_note: "Prosimy o okładkę na płótnie!" }),
+    });
+    expect(submitRes.status).toBe(200);
+    const subJson = await submitRes.json<{ selected_count: number }>();
+    expect(subJson.selected_count).toBe(2);
+
+    // Admin pulls selections
+    const adminSel = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/sesja-slubna/selections", {
+      headers: adminHeaders(),
+    });
+    expect(adminSel.status).toBe(200);
+    const adminSelJson = await adminSel.json<{
+      filenames: string[];
+      selected_count: number;
+      studio_session_id: string;
+      client_note: string;
+    }>();
+    expect(adminSelJson.filenames).toEqual(["001_DSC001.jpg", "002_DSC002.jpg"]);
+    expect(adminSelJson.selected_count).toBe(2);
+    expect(adminSelJson.studio_session_id).toBe("ses_demo_1");
+    expect(adminSelJson.client_note).toBe("Prosimy o okładkę na płótnie!");
+
+    // 8. Enable downloads -> UI shows both full ZIP and selected favorites ZIP, and both endpoints stream valid ZIPs!
+    const unlockRes = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/sesja-slubna", {
+      method: "PATCH",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ downloads_enabled: true }),
+    });
+    expect(unlockRes.status).toBe(200);
+
+    const enabledPage = await SELF.fetch("https://twojadomena.pl/g/sesja-slubna", {
+      headers: { Cookie: cookieHeader },
+    });
+    const enabledHtml = await enabledPage.text();
+    expect(enabledHtml).toContain('id="btn-download-zip"');
+    expect(enabledHtml).toContain("Pobierz całą galerię (.ZIP)");
+    expect(enabledHtml).toContain('id="btn-download-selected-zip"');
+    expect(enabledHtml).toContain("/g/sesja-slubna/download.zip?only=favorites");
+    expect(enabledHtml).toContain("Pobierz zaznaczone (.ZIP)");
+    expect(enabledHtml).toContain("flex-wrap: wrap");
+    expect(enabledHtml).toContain("pendingToggles");
+
+    const singleDl = await SELF.fetch(`https://twojadomena.pl/api/g/sesja-slubna/photos/${uploadedIds[0]}/download`, {
+      headers: { Cookie: cookieHeader },
+    });
+    expect(singleDl.status).toBe(200);
+    expect(singleDl.headers.get("Content-Disposition")).toContain("001_DSC001.jpg");
+    const dlBytes = new Uint8Array(await singleDl.arrayBuffer());
+    expect(dlBytes).toEqual(photoPayloads[0].bytes);
+
+    // Full gallery ZIP via /g/<slug>/download.zip
+    const zipRes = await SELF.fetch("https://twojadomena.pl/g/sesja-slubna/download.zip", {
+      headers: { Cookie: cookieHeader },
+    });
+    expect(zipRes.status).toBe(200);
+    expect(zipRes.headers.get("Content-Type")).toBe("application/zip");
+    const zipBuf = new Uint8Array(await zipRes.arrayBuffer());
+    expect(zipBuf[0]).toBe(0x50);
+    expect(zipBuf[1]).toBe(0x4b);
+    expect(zipBuf[2]).toBe(0x03);
+    expect(zipBuf[3]).toBe(0x04);
+    const zipLatin = new TextDecoder("latin1").decode(zipBuf);
+    expect(zipLatin).toContain("001_DSC001.jpg");
+    expect(zipLatin).toContain("002_DSC002.jpg");
+    expect(zipLatin).toContain("003_DSC003.jpg");
+    expect(zipLatin).toContain("JEZYK_TEST_JPEG_003");
+
+    // Selected favorites ZIP via /g/<slug>/download.zip?only=favorites contains ONLY hearted 001 & 002
+    const favZipRes = await SELF.fetch("https://twojadomena.pl/g/sesja-slubna/download.zip?only=favorites", {
+      headers: { Cookie: cookieHeader },
+    });
+    expect(favZipRes.status).toBe(200);
+    const favZipLatin = new TextDecoder("latin1").decode(new Uint8Array(await favZipRes.arrayBuffer()));
+    expect(favZipLatin).toContain("001_DSC001.jpg");
+    expect(favZipLatin).toContain("002_DSC002.jpg");
+    expect(favZipLatin).not.toContain("003_DSC003.jpg");
+
+    // Selected favorites ZIP also works directly on the galeria.<domain> subdomain!
+    const subFavZipRes = await SELF.fetch("https://galeria.twojadomena.pl/sesja-slubna/download.zip?only=favorites", {
+      headers: { Cookie: cookieHeader },
+    });
+    expect(subFavZipRes.status).toBe(200);
+    const subFavZipLatin = new TextDecoder("latin1").decode(new Uint8Array(await subFavZipRes.arrayBuffer()));
+    expect(subFavZipLatin).toContain("001_DSC001.jpg");
+    expect(subFavZipLatin).toContain("002_DSC002.jpg");
+    expect(subFavZipLatin).not.toContain("003_DSC003.jpg");
+
+    // 9. Expiration date enforcement
+    await SELF.fetch("https://twojadomena.pl/api/admin/galleries/sesja-slubna", {
+      method: "PATCH",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ expires_at: "2020-01-01" }),
+    });
+    const expRes = await SELF.fetch("https://twojadomena.pl/g/sesja-slubna", {
+      headers: { Cookie: cookieHeader },
+    });
+    expect(expRes.status).toBe(410);
+
+    // 10. Delete cleans up gallery & R2 objects
+    const delRes = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/sesja-slubna", {
+      method: "DELETE",
+      headers: adminHeaders(),
+    });
+    expect(delRes.status).toBe(200);
+    const delJson = await delRes.json<{ deleted: boolean; removed_objects: number }>();
+    expect(delJson.deleted).toBe(true);
+    expect(delJson.removed_objects).toBe(6); // 3 full + 3 thumb
+  });
+
+  it("handles malformed percent-encoding, password preservation on resume upsert, proofing=false, cover sync, and favorites ZIP", async () => {
+    // 1. Malformed URL encoding returns 400 (not 500) and malformed cookies never crash
+    const badUrl = await SELF.fetch("https://twojadomena.pl/g/%E0%A4%A");
+    expect(badUrl.status).toBe(400);
+
+    const badApi = await SELF.fetch("https://twojadomena.pl/api/g/%ZZ/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "x" }),
+    });
+    expect(badApi.status).toBe(400);
+
+    // 2. Create password-protected gallery with proofing=true
+    const createRes = await SELF.fetch("https://twojadomena.pl/api/admin/galleries", {
+      method: "POST",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        slug: "edge-case-test",
+        title: "Plener Letni",
+        password: "tajne",
+        downloads_enabled: true,
+        proofing_enabled: true,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+
+    // Malformed unrelated Cookie header must not crash with 500
+    const badCookieGate = await SELF.fetch("https://twojadomena.pl/g/edge-case-test", {
+      headers: { Cookie: "analytics=%E0%A4%A; other=1" },
+    });
+    expect(badCookieGate.status).toBe(200);
+
+    // 3. Resume upsert with empty string password="" MUST preserve existing password!
+    const upsertEmptyPw = await SELF.fetch("https://twojadomena.pl/api/admin/galleries", {
+      method: "POST",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        slug: "edge-case-test",
+        title: "Plener Letni",
+        password: "",
+      }),
+    });
+    expect(upsertEmptyPw.status).toBe(200);
+    const upJson = await upsertEmptyPw.json<{ has_password: boolean }>();
+    expect(upJson.has_password).toBe(true);
+
+    // Upload 2 photos (one with HTML characters in chapter to verify safe handling)
+    const ids: string[] = [];
+    for (const [idx, fn, ch] of [
+      [0, "001_A.jpg", "Plener <script>alert(1)</script>"],
+      [1, "002_B.jpg", "Wesele"],
+    ] as const) {
+      const fd = new FormData();
+      fd.append("full", new File([makeFakeJpeg(fn)], fn, { type: "image/jpeg" }));
+      fd.append("filename", fn);
+      fd.append("chapter", ch);
+      fd.append("sort_order", String(idx));
+      const r = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/edge-case-test/photos", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: fd,
+      });
+      expect(r.status).toBe(201);
+      ids.push((await r.json<{ id: string }>()).id);
+    }
+
+    // Auth with preserved password still succeeds
+    const authRes = await SELF.fetch("https://twojadomena.pl/api/g/edge-case-test/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "tajne" }),
+    });
+    expect(authRes.status).toBe(200);
+    const cookie = (authRes.headers.get("Set-Cookie") || "").split(";")[0];
+
+    // 4. Selecting 1 photo returns selected_count=1 without any surcharge fields
+    const selRes = await SELF.fetch("https://twojadomena.pl/api/g/edge-case-test/toggle-selection", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ photo_id: ids[0], selected: true }),
+    });
+    expect(selRes.status).toBe(200);
+    const selJson = await selRes.json<{ selected_count: number }>();
+    expect(selJson.selected_count).toBe(1);
+
+    // 5. Favorites-only ZIP contains ONLY 001_A.jpg (not 002_B.jpg) via both /api/g/... and /g/...
+    for (const zUrl of [
+      "https://twojadomena.pl/api/g/edge-case-test/download.zip?only=favorites",
+      "https://twojadomena.pl/g/edge-case-test/download.zip?only=favorites",
+    ]) {
+      const favZip = await SELF.fetch(zUrl, { headers: { Cookie: cookie } });
+      expect(favZip.status).toBe(200);
+      const favZipText = new TextDecoder("latin1").decode(new Uint8Array(await favZip.arrayBuffer()));
+      expect(favZipText).toContain("001_A.jpg");
+      expect(favZipText).not.toContain("002_B.jpg");
+    }
+
+    // 6. PATCH validation: invalid expires_at => 400; bogus cover_photo_id => 404; valid cover_photo_id => syncs is_cover
+    const badExp = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/edge-case-test", {
+      method: "PATCH",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ expires_at: "not-a-date" }),
+    });
+    expect(badExp.status).toBe(400);
+
+    const badCover = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/edge-case-test", {
+      method: "PATCH",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ cover_photo_id: "ph_nonexistent" }),
+    });
+    expect(badCover.status).toBe(404);
+
+    const goodCover = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/edge-case-test", {
+      method: "PATCH",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ cover_photo_id: ids[1], proofing_enabled: false }),
+    });
+    expect(goodCover.status).toBe(200);
+
+    const detail = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/edge-case-test", {
+      headers: adminHeaders(),
+    });
+    const detailJson = await detail.json<{ photos: Array<{ id: string; is_cover: boolean }> }>();
+    expect(detailJson.photos.find((p) => p.id === ids[1])?.is_cover).toBe(true);
+    expect(detailJson.photos.find((p) => p.id === ids[0])?.is_cover).toBe(false);
+
+    // 7. proofing_enabled=false blocks submit-selection (403) and hides heart UI in HTML
+    const blockedSubmit = await SELF.fetch("https://twojadomena.pl/api/g/edge-case-test/submit-selection", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ client_note: "test" }),
+    });
+    expect(blockedSubmit.status).toBe(403);
+
+    const galPage = await SELF.fetch("https://twojadomena.pl/g/edge-case-test", {
+      headers: { Cookie: cookie },
+    });
+    const galHtml = await galPage.text();
+    expect(galHtml).not.toContain('id="proofing-bar"');
+    expect(galHtml).not.toContain('id="btn-filter-favs"');
+    expect(galHtml).not.toContain('id="lb-heart"');
+    expect(galHtml).not.toContain("<script>alert(1)</script>");
+
+    // Cleanup
+    await SELF.fetch("https://twojadomena.pl/api/admin/galleries/edge-case-test", {
+      method: "DELETE",
+      headers: adminHeaders(),
+    });
+  });
+
+  it("returns accurate days_remaining for future, today, expired, and unlimited galleries", async () => {
+    const today = new Date();
+    const toIso = (offsetDays: number) =>
+      new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offsetDays))
+        .toISOString()
+        .slice(0, 10);
+
+    const cases = [
+      { slug: "days-future", expires_at: toIso(45), expectedDays: 45, expectedExpired: false },
+      { slug: "days-today", expires_at: toIso(0), expectedDays: 0, expectedExpired: false },
+      { slug: "days-past", expires_at: toIso(-5), expectedDays: -5, expectedExpired: true },
+      { slug: "days-forever", expires_at: null, expectedDays: null, expectedExpired: false },
+    ];
+
+    for (const c of cases) {
+      const res = await SELF.fetch("https://twojadomena.pl/api/admin/galleries", {
+        method: "POST",
+        headers: adminHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          slug: c.slug,
+          title: c.slug,
+          expires_at: c.expires_at,
+        }),
+      });
+      expect(res.status).toBe(201);
+      const created = await res.json<{ days_remaining: number | null; expired: boolean }>();
+      expect(created.days_remaining).toBe(c.expectedDays);
+      expect(created.expired).toBe(c.expectedExpired);
+    }
+
+    const listRes = await SELF.fetch("https://twojadomena.pl/api/admin/galleries", {
+      headers: adminHeaders(),
+    });
+    expect(listRes.status).toBe(200);
+    const listJson = await listRes.json<{
+      galleries: Array<{ slug: string; days_remaining: number | null; expired: boolean; created_at: string }>;
+    }>();
+    for (const c of cases) {
+      const found = listJson.galleries.find((g) => g.slug === c.slug);
+      expect(found).toBeDefined();
+      expect(found?.days_remaining).toBe(c.expectedDays);
+      expect(found?.expired).toBe(c.expectedExpired);
+      expect(found?.created_at).toBeTruthy();
+    }
+
+    for (const c of cases) {
+      await SELF.fetch(`https://twojadomena.pl/api/admin/galleries/${c.slug}`, {
+        method: "DELETE",
+        headers: adminHeaders(),
+      });
+    }
+  });
+});
