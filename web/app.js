@@ -3074,7 +3074,6 @@ function renderJezykGaleriaList() {
     const barCls = meta.status === 'expired' ? 'danger' : (meta.status === 'expiring' ? 'warn' : '');
     const rowCls = meta.status === 'expired' ? ' is-expired' : (meta.status === 'expiring' ? ' is-expiring' : '');
     const pwPill = g.has_password ? '<span class="jg-pill subtle" title="Galeria zabezpieczona hasłem dla klienta">🔑 Hasło</span>' : '';
-    const subPill = g.selection_submitted_at ? '<span class="jg-pill">✓ Klient wysłał ulubione</span>' : '';
     const favCount = Number(g.selected_count || 0);
 
     return `<div class="jg-gal-row${rowCls}" data-slug="${escapeHtml(g.slug)}">
@@ -3083,7 +3082,6 @@ function renderJezykGaleriaList() {
           <a href="${escapeHtml(g.public_url)}" target="_blank" rel="noopener">${escapeHtml(g.title)}</a>
           <span class="jg-pill ${meta.cls}">${escapeHtml(meta.label)}</span>
           ${pwPill}
-          ${subPill}
         </div>
         <div class="jg-gal-dates">
           <span>Wygenerowano: <strong>${escapeHtml(createdStr)}</strong></span>

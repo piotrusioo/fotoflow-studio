@@ -238,6 +238,9 @@ describe("jeżyk Galeria + Portfolio Worker", () => {
     expect(enabledHtml).toContain('id="btn-download-selected-zip"');
     expect(enabledHtml).toContain("/g/sesja-slubna/download.zip?only=favorites");
     expect(enabledHtml).toContain("Pobierz zaznaczone (.ZIP)");
+    expect(enabledHtml).not.toContain('id="btn-open-submit"');
+    expect(enabledHtml).not.toContain('id="submit-modal"');
+    expect(enabledHtml).not.toContain("Wyślij wybór");
     expect(enabledHtml).toContain("flex-wrap: wrap");
     expect(enabledHtml).toContain("pendingToggles");
 

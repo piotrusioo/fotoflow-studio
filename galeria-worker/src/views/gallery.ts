@@ -328,8 +328,6 @@ export function renderClientGallery(
     title: gallery.title,
     downloads_enabled: Boolean(gallery.downloads_enabled),
     proofing_enabled: Boolean(gallery.proofing_enabled),
-    client_note: gallery.client_note || "",
-    selection_submitted_at: gallery.selection_submitted_at || null,
     selected_ids: selectedIds,
     cover_photo_id: coverPhoto?.id || null,
     photos: photos.map((p) => ({
@@ -840,17 +838,6 @@ export function renderClientGallery(
       opacity: 0.45;
       box-shadow: none;
     }
-    .pb-ghost {
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(255, 255, 255, 0.08);
-      color: var(--alabaster);
-      padding: 9px 14px;
-      border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 500;
-      white-space: nowrap;
-    }
-    .pb-ghost:hover { border-color: rgba(232, 199, 139, 0.6); color: var(--gold-bright); }
     .pb-actions {
       display: flex;
       align-items: center;
@@ -928,54 +915,6 @@ export function renderClientGallery(
     .lb-prev { left: 16px; }
     .lb-next { right: 16px; }
 
-    /* Submit Selection Modal */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 100;
-      background: rgba(14, 13, 12, 0.74);
-      backdrop-filter: blur(6px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal-card {
-      width: 100%;
-      max-width: 460px;
-      background: var(--alabaster);
-      color: var(--ink);
-      border-radius: 12px;
-      padding: 30px 28px;
-      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.45);
-    }
-    .modal-card h3 {
-      font-family: var(--serif);
-      font-size: 32px;
-      font-weight: 500;
-      margin-bottom: 8px;
-    }
-    .modal-summary {
-      background: var(--paper);
-      border-radius: 8px;
-      padding: 14px 16px;
-      font-size: 13px;
-      margin: 14px 0 16px;
-      line-height: 1.65;
-    }
-    .modal-card textarea {
-      width: 100%;
-      min-height: 86px;
-      padding: 10px 12px;
-      border-radius: 6px;
-      border: 1px solid var(--line-strong);
-      background: #fff;
-      font-family: inherit;
-      font-size: 13px;
-      margin-bottom: 16px;
-    }
-    .modal-row { display: flex; gap: 10px; justify-content: flex-end; }
     .toast {
       position: fixed;
       top: 86px;
@@ -1015,7 +954,7 @@ export function renderClientGallery(
         bottom: 12px;
       }
       .pb-actions { width: 100%; justify-content: space-between; gap: 8px; }
-      .pb-send, .pb-ghost {
+      .pb-send {
         flex: 1 1 auto;
         justify-content: center;
         text-align: center;
@@ -1115,7 +1054,6 @@ export function renderClientGallery(
           ? `<a class="pb-send${selectedIds.length ? "" : " disabled"}" id="btn-download-selected-zip" href="/g/${encodeURIComponent(gallery.slug)}/download.zip?only=favorites">↓ Pobierz zaznaczone (.ZIP)</a>`
           : ""
       }
-      <button class="${gallery.downloads_enabled ? "pb-ghost" : "pb-send"}" id="btn-open-submit" type="button">Wyślij wybór</button>
     </div>
   </div>`
       : ""
@@ -1137,19 +1075,6 @@ export function renderClientGallery(
       <button class="lb-nav lb-prev" id="lb-prev" type="button" aria-label="Poprzednie">‹</button>
       <img class="lb-img" id="lb-img" src="" alt="" />
       <button class="lb-nav lb-next" id="lb-next" type="button" aria-label="Następne">›</button>
-    </div>
-  </div>
-
-  <div class="modal-backdrop" id="submit-modal">
-    <div class="modal-card">
-      <h3>Wyślij wybór zdjęć</h3>
-      <p style="font-size:13px; color:var(--muted);">Po wysłaniu fotografka zobaczy Twoje wybrane serduszka bezpośrednio w aplikacji jeżyk.</p>
-      <div class="modal-summary" id="modal-summary"></div>
-      <textarea id="client-note-input" placeholder="Opcjonalna wiadomość do fotografki (np. uwagi do albumu lub kadru okładkowego)..."></textarea>
-      <div class="modal-row">
-        <button class="gal-btn-ghost" id="btn-cancel-submit" type="button">Wróć</button>
-        <button class="pb-send" id="btn-confirm-submit" type="button">Potwierdź i wyślij</button>
-      </div>
     </div>
   </div>
 
@@ -1281,7 +1206,7 @@ export function renderClientGallery(
       }
       if (extraEl) {
         if (count > 0) {
-          extraEl.textContent = DATA.selection_submitted_at ? 'Ulubione zapisane ✓' : 'Gotowe do pobrania w .ZIP';
+          extraEl.textContent = 'Gotowe do pobrania w .ZIP';
         } else {
           extraEl.textContent = 'Kliknij ♥ na wybranych kadrach';
         }
@@ -1498,47 +1423,6 @@ export function renderClientGallery(
         }
       });
     }
-
-    // Submit Selection Modal
-    if ($('btn-open-submit')) {
-      $('btn-open-submit').addEventListener('click', () => {
-        const count = selectedSet.size;
-        $('modal-summary').innerHTML =
-          '<div>Zaznaczone ulubione zdjęcia: <strong>' + count + '</strong></div>'
-          + (DATA.selection_submitted_at ? '<div style="margin-top:6px; font-size:12px; color:var(--muted);">Poprzednie wysłanie: ' + escHtml(String(DATA.selection_submitted_at).slice(0, 16).replace('T', ' ')) + '</div>' : '');
-        $('client-note-input').value = DATA.client_note || '';
-        $('submit-modal').classList.add('open');
-      });
-    }
-    $('btn-cancel-submit').addEventListener('click', () => $('submit-modal').classList.remove('open'));
-    $('submit-modal').addEventListener('click', (e) => {
-      if (e.target === $('submit-modal')) $('submit-modal').classList.remove('open');
-    });
-    $('btn-confirm-submit').addEventListener('click', async () => {
-      const btn = $('btn-confirm-submit');
-      btn.disabled = true;
-      btn.textContent = 'Wysyłanie...';
-      try {
-        const note = $('client-note-input').value.trim();
-        const res = await fetch('/api/g/' + encodeURIComponent(DATA.slug) + '/submit-selection', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ client_note: note }),
-        });
-        const out = await res.json();
-        if (!res.ok) throw new Error(out.error || 'Błąd');
-        DATA.client_note = note;
-        DATA.selection_submitted_at = out.submitted_at;
-        $('submit-modal').classList.remove('open');
-        updateProofingSummary();
-        showToast('Wybór (' + out.selected_count + ' zdjęć) został wysłany do fotografki ♥');
-      } catch {
-        showToast('Nie udało się wysłać wyboru. Spróbuj ponownie.');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Potwierdź i wyślij';
-      }
-    });
 
     buildTabs();
     renderGrid();
