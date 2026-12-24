@@ -47,6 +47,23 @@ def _set_windows_app_id() -> None:
             pass
 
 
+def _macos_activate_and_set_icon(logo_path: Path) -> None:
+    """Na macOS podmienia ikonę Pythona w Docku na złotego jeżyka i wyciąga okno na wierzch."""
+    if sys.platform != "darwin":
+        return
+    try:
+        from AppKit import NSApplication, NSImage  # type: ignore
+
+        app = NSApplication.sharedApplication()
+        if logo_path.exists():
+            img = NSImage.alloc().initWithContentsOfFile_(str(logo_path))
+            if img is not None:
+                app.setApplicationIconImage_(img)
+        app.activateIgnoringOtherApps_(True)
+    except Exception:
+        pass
+
+
 def _find_free_port(preferred: int = 8765) -> int:
     for port in (preferred, *range(8766, 8820)):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -93,9 +110,11 @@ def main() -> None:
         try:
             import webview  # type: ignore
 
+            server.install_signal_handlers = lambda: None
             t = threading.Thread(target=server.run, daemon=True)
             t.start()
-            _wait_for_server(args.host, port, timeout=15.0)
+            if not _wait_for_server(args.host, port, timeout=15.0):
+                raise RuntimeError("Serwer nie wystartował w czasie 15s")
             try:
                 webview.create_window(
                     APP_NAME,
@@ -109,9 +128,15 @@ def main() -> None:
                 webview.create_window(APP_NAME, url, width=1440, height=900, min_size=(1024, 680))
 
             ico_path = BASE_DIR / "web" / "icon.ico"
+            logo_path = BASE_DIR / "web" / "logo.png"
             if sys.platform == "win32" and ico_path.exists():
                 try:
                     webview.start(icon=str(ico_path))
+                except TypeError:
+                    webview.start()
+            elif sys.platform == "darwin":
+                try:
+                    webview.start(lambda: _macos_activate_and_set_icon(logo_path))
                 except TypeError:
                     webview.start()
             else:
