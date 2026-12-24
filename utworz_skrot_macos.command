@@ -1,6 +1,6 @@
 #!/bin/bash
 set -e
-export PATH="/Library/Frameworks/Python.framework/Versions/3.13/bin:/Library/Frameworks/Python.framework/Versions/3.12/bin:/Library/Frameworks/Python.framework/Versions/3.11/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="/Library/Frameworks/Python.framework/Versions/3.12/bin:/Library/Frameworks/Python.framework/Versions/3.11/bin:/Library/Frameworks/Python.framework/Versions/3.13/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP_DIR="$HOME/Desktop"
@@ -10,7 +10,7 @@ MACOS_DIR="$CONTENTS/MacOS"
 RES_DIR="$CONTENTS/Resources"
 
 find_python() {
-  for cand in python3.13 python3.12 python3.11 python3; do
+  for cand in python3.12 python3.11 python3.13 python3; do
     if command -v "$cand" >/dev/null 2>&1; then
       if "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
         command -v "$cand"
@@ -40,12 +40,16 @@ if [ ! -x ".venv/bin/python" ]; then
   "$PY_CMD" -m venv .venv
   echo "[2/3] Instalacja bibliotek (tylko za pierwszym razem, ok. 1-2 min)..."
   ".venv/bin/python" -m pip install --upgrade pip
-  ".venv/bin/python" -m pip install -r requirements.txt
+  ".venv/bin/python" -m pip install --prefer-binary -r requirements.txt
   echo "[3/3] Instalacja natywnego okna aplikacji (pywebview)..."
-  ".venv/bin/python" -m pip install pywebview || true
+  ".venv/bin/python" -m pip install --prefer-binary pywebview || true
+elif ! ".venv/bin/python" -c "import fastapi" >/dev/null 2>&1; then
+  echo "[2/3] Dokańczanie przerwanej instalacji bibliotek..."
+  ".venv/bin/python" -m pip install --prefer-binary -r requirements.txt
+  ".venv/bin/python" -m pip install --prefer-binary pywebview || true
 elif ! ".venv/bin/python" -c "import webview" >/dev/null 2>&1; then
   echo "Instalacja natywnego okna aplikacji (pywebview)..."
-  ".venv/bin/python" -m pip install pywebview || true
+  ".venv/bin/python" -m pip install --prefer-binary pywebview || true
 fi
 
 echo "Tworzenie natywnej aplikacji „jeżyk.app” na Biurku..."
@@ -101,7 +105,7 @@ EOF
 
 cat > "$MACOS_DIR/launcher" <<EOF
 #!/bin/bash
-export PATH="/Library/Frameworks/Python.framework/Versions/3.13/bin:/Library/Frameworks/Python.framework/Versions/3.12/bin:/Library/Frameworks/Python.framework/Versions/3.11/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH"
+export PATH="/Library/Frameworks/Python.framework/Versions/3.12/bin:/Library/Frameworks/Python.framework/Versions/3.11/bin:/Library/Frameworks/Python.framework/Versions/3.13/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH"
 APP_DIR="$APP_DIR"
 if [ -x "\$APP_DIR/.venv/bin/python" ]; then
   mkdir -p "\$APP_DIR/.fotoflow_cache"
@@ -114,6 +118,7 @@ EOF
 
 chmod +x "$APP_DIR/start_macos.command" "$APP_DIR/utworz_skrot_macos.command" "$MACOS_DIR/launcher"
 xattr -cr "$APP_BUNDLE" >/dev/null 2>&1 || true
+codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
 touch "$APP_BUNDLE"
 
 echo ""

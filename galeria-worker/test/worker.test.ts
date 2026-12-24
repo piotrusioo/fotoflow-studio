@@ -929,4 +929,102 @@ describe("jeżyk Galeria + Portfolio Worker", () => {
     // Cleanup
     await env.DB.prepare("DELETE FROM site_profile WHERE id = 'main'").run();
   });
+
+  it("renders editorial monograph sections (vision, asymmetric portfolio rhythm, experience) with safe fallbacks for empty or hostile portfolio URLs", async () => {
+    // 1. Hostile portfolio image_url must be sanitized out of vision vignette and about still, falling back to monogram plate
+    const putHostile = await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        studio_name: "Monograph Studio Fotografia",
+        portfolio: [
+          {
+            id: "h1",
+            category: "Śluby",
+            title: "Test 1",
+            location: "Plener",
+            aspect: "portrait",
+            image_url: "javascript:alert(9)",
+            palette: ["#ece5da", "#bfa27a", "#24211e"],
+          },
+          {
+            id: "h2",
+            category: "Plenery",
+            title: "Test 2",
+            location: "Plener",
+            aspect: "landscape",
+            image_url: "//evil.example/x.jpg",
+            palette: ["#ece5da", "#bfa27a", "#24211e"],
+          },
+        ],
+      }),
+    });
+    expect(putHostile.status).toBe(200);
+
+    const htmlHostile = await (await SELF.fetch("https://twojadomena.pl/")).text();
+    expect(htmlHostile).toContain('id="wizja"');
+    expect(htmlHostile).toContain('id="doswiadczenie"');
+    expect(htmlHostile).toContain('class="vision-monogram-plate"');
+    expect(htmlHostile).not.toContain('class="about-still"');
+    expect(htmlHostile).not.toContain("javascript:alert(9)");
+    expect(htmlHostile).not.toContain("//evil.example/x.jpg");
+    expect(htmlHostile).toContain("editorial-rhythm");
+    expect(htmlHostile).toContain("tail-wide");
+    expect(htmlHostile).toContain("tail-pair");
+
+    // 2. With 3+ valid portfolio photos, vision vignette and about still render distinct sanitized photos
+    const putValid = await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        portfolio: [
+          { id: "v1", category: "Śluby", title: "Kadr 1", location: "Plener", aspect: "tall", image_url: "/api/site/assets/v1.jpg", palette: ["#ece5da", "#bfa27a", "#24211e"] },
+          { id: "v2", category: "Śluby", title: "Kadr 2", location: "Plener", aspect: "portrait", image_url: "/api/site/assets/v2.jpg", palette: ["#ece5da", "#bfa27a", "#24211e"] },
+          { id: "v3", category: "Plenery", title: "Kadr 3", location: "Plener", aspect: "landscape", image_url: "/api/site/assets/v3.jpg", palette: ["#ece5da", "#bfa27a", "#24211e"] },
+        ],
+      }),
+    });
+    expect(putValid.status).toBe(200);
+
+    const htmlValid = await (await SELF.fetch("https://twojadomena.pl/")).text();
+    expect(htmlValid).toContain('class="vision-photo-wrap"');
+    expect(htmlValid).toContain('src="/api/site/assets/v3.jpg"');
+    expect(htmlValid).toContain('class="about-still"');
+    expect(htmlValid).toContain('src="/api/site/assets/v2.jpg"');
+    expect(htmlValid).not.toContain('class="vision-monogram-plate"');
+    expect(htmlValid).toContain('href="#main-content"');
+    expect(htmlValid).toContain('<main id="main-content">');
+    expect(htmlValid).toContain('tablet-odd');
+    expect(htmlValid).toContain("function syncCardOrientation");
+    expect(htmlValid).toContain("function createPfArtNode");
+    // Mobile drawer chapter indices match actual page section numbers 01/..07/
+    expect(htmlValid).toContain('<a href="#wizja"><span>Wizja</span><span class="idx">01/</span></a>');
+    expect(htmlValid).toContain('<a href="#portfolio"><span>Portfolio</span><span class="idx">02/</span></a>');
+    expect(htmlValid).toContain('<a href="#doswiadczenie"><span>Doświadczenie</span><span class="idx">04/</span></a>');
+    expect(htmlValid).toContain('<a href="#kontakt"><span>Kontakt</span><span class="idx">07/</span></a>');
+
+    // 3. Duplicate portfolio URLs and hero_photo_url reuse are deduplicated so editorial plates stay distinct
+    const putDup = await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        hero_photo_url: "/api/site/assets/v3.jpg",
+        portfolio: [
+          { id: "d1", category: "Śluby", title: "Kadr 1", location: "Plener", aspect: "tall", image_url: "/api/site/assets/v1.jpg", palette: ["#ece5da", "#bfa27a", "#24211e"] },
+          { id: "d2", category: "Śluby", title: "Kadr 2", location: "Plener", aspect: "portrait", image_url: "/api/site/assets/v1.jpg", palette: ["#ece5da", "#bfa27a", "#24211e"] },
+          { id: "d3", category: "Plenery", title: "Kadr 3", location: "Plener", aspect: "landscape", image_url: "/api/site/assets/v2.jpg", palette: ["#ece5da", "#bfa27a", "#24211e"] },
+          { id: "d4", category: "Plenery", title: "Kadr 4", location: "Plener", aspect: "landscape", image_url: "/api/site/assets/v3.jpg", palette: ["#ece5da", "#bfa27a", "#24211e"] },
+        ],
+      }),
+    });
+    expect(putDup.status).toBe(200);
+    const htmlDup = await (await SELF.fetch("https://twojadomena.pl/")).text();
+    expect(htmlDup).toContain('data-hero-fallback="1"');
+    // Only 2 non-hero unique URLs (v1, v2) remain -> vision picks v2 (not hero v3) and about-still is omitted rather than duplicating
+    expect(htmlDup).toContain('<img src="/api/site/assets/v2.jpg" alt="Kadr 3" loading="lazy" decoding="async" data-editorial-fallback="vision" />');
+    expect(htmlDup).not.toContain('class="about-still"');
+
+    // Cleanup
+    await env.DB.prepare("DELETE FROM site_profile WHERE id = 'main'").run();
+  });
 });
