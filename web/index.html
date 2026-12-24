@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon-64.png?v=10" />
   <link rel="shortcut icon" href="/static/icon.ico?v=10" />
   <link rel="apple-touch-icon" sizes="512x512" href="/static/logo.png?v=10" />
-  <link rel="stylesheet" href="/static/styles.css?v=19" />
+  <link rel="stylesheet" href="/static/styles.css?v=21" />
 </head>
 <body>
   <!-- GÓRNY PASEK MODUŁÓW (Lightroom / Capture One) -->
@@ -683,6 +683,7 @@
         <div class="crm-subnav" id="jg-subnav">
           <button class="crm-tab-btn active" data-jg-tab="galleries" type="button">Wygenerowane galerie <span class="jg-tab-cnt" id="jg-tab-count">0</span></button>
           <button class="crm-tab-btn" data-jg-tab="publish" type="button">+ Opublikuj folder</button>
+          <button class="crm-tab-btn" data-jg-tab="site" type="button">Strona wizytówkowa</button>
           <button class="crm-tab-btn" data-jg-tab="settings" type="button">Ustawienia &amp; Dysk Google</button>
         </div>
 
@@ -767,7 +768,84 @@
           </div>
         </div>
 
-        <!-- PODZAKŁADKA 3: USTAWIENIA POŁĄCZENIA I DYSK GOOGLE -->
+        <!-- PODZAKŁADKA 3: STRONA WIZYTÓWKOWA (zapisywana wyłącznie w D1/R2, nie na GitHubie) -->
+        <div id="jg-panel-site" style="display:none;">
+          <div class="studio-card" style="max-width:860px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+              <h3 style="margin:0;">Strona wizytówkowa &amp; zdjęcie startowe (Hero)</h3>
+              <button class="btn btn-xs" id="btn-jg-site-preview" type="button">Otwórz wizytówkę ↗</button>
+            </div>
+            <div class="info-note" style="margin-bottom:14px;">Dane i zdjęcia wpisane tutaj zapisują się <strong>wyłącznie w prywatnej bazie D1 i dysku R2 Twojej strony</strong> — nigdy nie trafiają do kodu na GitHubie.</div>
+
+            <div class="jg-hero-preview" id="jg-site-hero-preview">
+              <div class="jg-hero-empty">Brak zdjęcia startowego — wgraj zdjęcie poziome z dysku</div>
+            </div>
+
+            <div class="ctrl-row" style="margin-top:10px;">
+              <div class="ctrl-label"><label for="jg-site-hero-url">Zdjęcie startowe (Hero)</label></div>
+              <div class="input-inline">
+                <input type="text" id="jg-site-hero-url" placeholder="/api/site/assets/hero.jpg lub https://..." />
+                <input type="file" id="jg-site-hero-file" accept="image/jpeg,image/png,image/webp" style="display:none;" />
+                <button class="btn btn-accent btn-xs" id="btn-jg-site-upload-hero" type="button">Wgraj zdjęcie startowe (Hero) z dysku</button>
+              </div>
+            </div>
+
+            <div class="two-col" style="gap:10px; margin-top:10px;">
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jg-site-name">Nazwa studia</label></div>
+                <input type="text" id="jg-site-name" placeholder="Moje Studio Fotografia" />
+              </div>
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jg-site-initial">Monogram / inicjały (1–3 litery)</label></div>
+                <input type="text" id="jg-site-initial" maxlength="4" placeholder="MS" />
+              </div>
+            </div>
+
+            <div class="ctrl-row">
+              <div class="ctrl-label"><label for="jg-site-tagline">Hasło przewodnie (podtytuł na stronie startowej)</label></div>
+              <input type="text" id="jg-site-tagline" placeholder="Naturalne światło, prawdziwe emocje i ponadczasowe kadry" />
+            </div>
+
+            <div class="two-col" style="gap:10px;">
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jg-site-location">Obszar działania / lokalizacja</label></div>
+                <input type="text" id="jg-site-location" placeholder="Polska · Plenery" />
+              </div>
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jg-site-phone">Telefon kontaktowy</label></div>
+                <input type="text" id="jg-site-phone" placeholder="+48 000 000 000" />
+              </div>
+            </div>
+
+            <div class="two-col" style="gap:10px;">
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jg-site-email">E-mail kontaktowy</label></div>
+                <input type="text" id="jg-site-email" placeholder="kontakt@twojadomena.pl" />
+              </div>
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jg-site-instagram">Instagram (@nazwa)</label></div>
+                <input type="text" id="jg-site-instagram" placeholder="@mojestudio.fotografia" />
+              </div>
+            </div>
+
+            <div class="ctrl-row">
+              <div class="ctrl-label"><label for="jg-site-facebook">Link do Facebooka</label></div>
+              <input type="text" id="jg-site-facebook" placeholder="https://www.facebook.com/..." />
+            </div>
+
+            <div class="ctrl-row">
+              <div class="ctrl-label"><label for="jg-site-bio">Krótki opis „O mnie”</label></div>
+              <textarea id="jg-site-bio" rows="3" placeholder="Opisz krótko swój styl pracy i jakie sesje wykonujesz..."></textarea>
+            </div>
+
+            <div style="display:flex; gap:10px; align-items:center; margin-top:12px;">
+              <button class="btn btn-accent" id="btn-jg-site-save" type="button">Zapisz stronę wizytówkową</button>
+              <span id="jg-site-status" style="font-size:12px; color:var(--text-dim);"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PODZAKŁADKA 4: USTAWIENIA POŁĄCZENIA I DYSK GOOGLE -->
         <div id="jg-panel-settings" style="display:none;">
           <div class="two-col" style="margin-bottom:16px;">
             <div class="studio-card">
@@ -1114,8 +1192,27 @@
     </div>
   </div>
 
+  <!-- MODAL: Wybór okładki galerii -->
+  <div class="modal-backdrop" id="jg-cover-modal-backdrop" style="display:none;">
+    <div class="modal-card" style="max-width:820px; width:94vw;">
+      <div class="modal-head">
+        <h3 id="jg-cover-modal-title">Wybierz okładkę galerii</h3>
+        <button class="btn btn-xs" id="btn-jg-cover-close" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="info-note" style="margin-bottom:12px;">Kliknij dowolne zdjęcie poniżej, aby natychmiast ustawić je jako <strong>zdjęcie startowe (okładkę)</strong> tej galerii.</div>
+        <div class="jg-cover-grid" id="jg-cover-grid">
+          <div class="info-note">Wczytywanie miniatur...</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" id="btn-jg-cover-cancel" type="button" style="margin-left:auto;">Zamknij</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status"></div>
-  <script src="/static/app.js?v=20"></script>
-  <script src="/static/studio_crm.js?v=19"></script>
+  <script src="/static/app.js?v=21"></script>
+  <script src="/static/studio_crm.js?v=21"></script>
 </body>
 </html>

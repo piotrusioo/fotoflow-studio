@@ -2910,7 +2910,7 @@ function switchJgSubTab(tab) {
   document.querySelectorAll('#jg-subnav [data-jg-tab]').forEach((b) => {
     b.classList.toggle('active', b.dataset.jgTab === tab);
   });
-  ['galleries', 'publish', 'settings'].forEach((t) => {
+  ['galleries', 'publish', 'site', 'settings'].forEach((t) => {
     const el = $(`jg-panel-${t}`);
     if (el) el.style.display = t === tab ? 'block' : 'none';
   });
@@ -2919,6 +2919,9 @@ function switchJgSubTab(tab) {
   }
   if (tab === 'publish') {
     populateGaleriaSessionDropdown();
+  }
+  if (tab === 'site' && state.jezykGaleriaStatus?.configured) {
+    loadJezykSiteProfile();
   }
 }
 
@@ -3096,6 +3099,7 @@ function renderJezykGaleriaList() {
       <div class="jg-gal-actions">
         <a class="btn btn-xs" href="${escapeHtml(g.public_url)}" target="_blank" rel="noopener">Otwórz ↗</a>
         <button class="btn btn-xs" type="button" data-jg-copy="${escapeHtml(g.public_url)}">Kopiuj link</button>
+        <button class="btn btn-xs" type="button" data-jg-cover="${escapeHtml(g.slug)}">🖼 Okładka</button>
         <button class="btn btn-xs" type="button" data-jg-expiry="${escapeHtml(g.slug)}">📅 Ważność</button>
         <button class="btn btn-xs btn-accent" type="button" data-jg-pull="${escapeHtml(g.slug)}" data-ses-id="${escapeHtml(g.studio_session_id || '')}">♥ Wybory</button>
         <button class="btn btn-xs btn-danger" type="button" data-jg-del="${escapeHtml(g.slug)}">Usuń</button>
@@ -3263,7 +3267,206 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     closeJgExpiryModal();
   }
+  if (e.key === 'Escape' && state.jgEditingCoverSlug && $('jg-cover-modal-backdrop')?.style.display === 'flex') {
+    e.preventDefault();
+    closeJgCoverModal();
+  }
 });
+
+async function openJgCoverModal(slug) {
+  const g = (state.jgGalleries || []).find((x) => x.slug === slug);
+  state.jgEditingCoverSlug = slug;
+  const modal = $('jg-cover-modal-backdrop');
+  const titleEl = $('jg-cover-modal-title');
+  const grid = $('jg-cover-grid');
+  if (titleEl) titleEl.textContent = `Wybierz okładkę galerii — ${g?.title || slug}`;
+  if (grid) grid.innerHTML = '<div class="info-note">Wczytywanie miniatur z galerii...</div>';
+  if (modal) modal.style.display = 'flex';
+  try {
+    const detail = await api(`/api/galeria/galleries/${encodeURIComponent(slug)}/detail`);
+    const photos = detail.photos || [];
+    if (!grid) return;
+    if (!photos.length) {
+      grid.innerHTML = '<div class="info-note">Ta galeria nie ma jeszcze żadnych zdjęć.</div>';
+      return;
+    }
+    grid.innerHTML = photos.map((p) => {
+      const thumbUrl = `/api/galeria/galleries/${encodeURIComponent(slug)}/photos/${encodeURIComponent(p.id)}/thumb`;
+      return `<button type="button" class="jg-cover-tile${p.is_cover ? ' is-cover' : ''}" data-cover-pid="${escapeHtml(p.id)}" data-cover-fn="${escapeHtml(p.filename)}">
+        <img src="${thumbUrl}" alt="${escapeHtml(p.filename)}" loading="lazy" />
+        ${p.is_cover ? '<span class="jg-cover-badge">★ Okładka</span>' : ''}
+        <span class="jg-cover-name">${escapeHtml(p.filename)}</span>
+      </button>`;
+    }).join('');
+  } catch (err) {
+    if (grid) grid.innerHTML = `<div class="info-note">Nie udało się wczytać zdjęć: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function closeJgCoverModal() {
+  state.jgEditingCoverSlug = null;
+  if ($('jg-cover-modal-backdrop')) $('jg-cover-modal-backdrop').style.display = 'none';
+}
+
+if ($('btn-jg-cover-close')) $('btn-jg-cover-close').addEventListener('click', closeJgCoverModal);
+if ($('btn-jg-cover-cancel')) $('btn-jg-cover-cancel').addEventListener('click', closeJgCoverModal);
+if ($('jg-cover-modal-backdrop')) {
+  $('jg-cover-modal-backdrop').addEventListener('click', (e) => {
+    if (e.target === $('jg-cover-modal-backdrop')) closeJgCoverModal();
+  });
+}
+if ($('jg-cover-grid')) {
+  $('jg-cover-grid').addEventListener('click', async (e) => {
+    const tile = e.target.closest('[data-cover-pid]');
+    if (!tile || !state.jgEditingCoverSlug) return;
+    const slug = state.jgEditingCoverSlug;
+    const pid = tile.dataset.coverPid;
+    const fn = tile.dataset.coverFn || pid;
+    tile.disabled = true;
+    try {
+      await api(`/api/galeria/galleries/${encodeURIComponent(slug)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cover_photo_id: pid }),
+      });
+      document.querySelectorAll('#jg-cover-grid .jg-cover-tile').forEach((t) => {
+        const isMe = t.dataset.coverPid === pid;
+        t.classList.toggle('is-cover', isMe);
+        const oldBadge = t.querySelector('.jg-cover-badge');
+        if (oldBadge) oldBadge.remove();
+        if (isMe) {
+          const b = document.createElement('span');
+          b.className = 'jg-cover-badge';
+          b.textContent = '★ Okładka';
+          t.appendChild(b);
+        }
+      });
+      showToast(`Ustawiono nową okładkę galerii: ${fn}`);
+      closeJgCoverModal();
+      loadJezykGaleriaList();
+    } catch (err) {
+      showToast(err.message);
+      tile.disabled = false;
+    }
+  });
+}
+
+function renderSiteHeroPreview(heroUrl) {
+  const wrap = $('jg-site-hero-preview');
+  if (!wrap) return;
+  const raw = (heroUrl || '').trim();
+  if (!raw) {
+    wrap.innerHTML = '<div class="jg-hero-empty">Brak zdjęcia startowego — wgraj zdjęcie poziome z dysku</div>';
+    return;
+  }
+  const ep = (state.jezykGaleriaStatus?.endpoint_url || '').replace(/\/+$/, '');
+  const fullSrc = /^https?:\/\//i.test(raw) ? raw : `${ep}${raw.startsWith('/') ? '' : '/'}${raw}`;
+  wrap.innerHTML = `<img src="${escapeHtml(fullSrc)}" alt="Podgląd zdjęcia startowego Hero" />`;
+}
+
+async function loadJezykSiteProfile() {
+  const statusEl = $('jg-site-status');
+  if (statusEl) statusEl.textContent = 'Wczytywanie...';
+  try {
+    const p = await api('/api/galeria/profile');
+    if ($('jg-site-hero-url')) $('jg-site-hero-url').value = p.hero_photo_url || '';
+    if ($('jg-site-name')) $('jg-site-name').value = p.studio_name || '';
+    if ($('jg-site-initial')) $('jg-site-initial').value = p.brand_initial || '';
+    if ($('jg-site-tagline')) $('jg-site-tagline').value = p.tagline || '';
+    if ($('jg-site-location')) $('jg-site-location').value = p.location || '';
+    if ($('jg-site-phone')) $('jg-site-phone').value = p.phone || '';
+    if ($('jg-site-email')) $('jg-site-email').value = p.email || '';
+    if ($('jg-site-instagram')) $('jg-site-instagram').value = p.instagram || '';
+    if ($('jg-site-facebook')) $('jg-site-facebook').value = p.facebook_url || '';
+    if ($('jg-site-bio')) $('jg-site-bio').value = p.bio || '';
+    renderSiteHeroPreview(p.hero_photo_url || '');
+    if (statusEl) statusEl.textContent = 'Wczytano dane strony.';
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err.message;
+  }
+}
+
+if ($('jg-site-hero-url')) {
+  $('jg-site-hero-url').addEventListener('change', (e) => renderSiteHeroPreview(e.target.value));
+}
+if ($('btn-jg-site-upload-hero') && $('jg-site-hero-file')) {
+  $('btn-jg-site-upload-hero').addEventListener('click', () => $('jg-site-hero-file').click());
+  $('jg-site-hero-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const btn = $('btn-jg-site-upload-hero');
+    const statusEl = $('jg-site-status');
+    btn.disabled = true;
+    btn.textContent = 'Wgrywanie Hero...';
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('max_dim', '2400');
+      const res = await fetch('/api/galeria/site-assets/hero', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || data.error || 'Błąd uploadu');
+      if ($('jg-site-hero-url')) $('jg-site-hero-url').value = data.url;
+      renderSiteHeroPreview(data.url);
+      await api('/api/galeria/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hero_photo_url: data.url }),
+      });
+      if (statusEl) statusEl.textContent = 'Zdjęcie startowe (Hero) wgrane i zapisane!';
+      showToast('Zaktualizowano zdjęcie startowe (Hero) na stronie wizytówkowej!');
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err.message;
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Wgraj zdjęcie startowe (Hero) z dysku';
+      e.target.value = '';
+    }
+  });
+}
+if ($('btn-jg-site-save')) {
+  $('btn-jg-site-save').addEventListener('click', async () => {
+    const btn = $('btn-jg-site-save');
+    const statusEl = $('jg-site-status');
+    btn.disabled = true;
+    try {
+      const payload = {
+        hero_photo_url: $('jg-site-hero-url')?.value.trim() || '',
+        studio_name: $('jg-site-name')?.value.trim() || '',
+        brand_initial: $('jg-site-initial')?.value.trim() || '',
+        tagline: $('jg-site-tagline')?.value.trim() || '',
+        location: $('jg-site-location')?.value.trim() || '',
+        phone: $('jg-site-phone')?.value.trim() || '',
+        email: $('jg-site-email')?.value.trim() || '',
+        instagram: $('jg-site-instagram')?.value.trim() || '',
+        facebook_url: $('jg-site-facebook')?.value.trim() || '',
+        bio: $('jg-site-bio')?.value.trim() || '',
+      };
+      await api('/api/galeria/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (statusEl) statusEl.textContent = 'Zapisano na żywo!';
+      showToast('Zapisano stronę wizytówkową!');
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err.message;
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+if ($('btn-jg-site-preview')) {
+  $('btn-jg-site-preview').addEventListener('click', () => {
+    const ep = (state.jezykGaleriaStatus?.endpoint_url || '').replace(/\/+$/, '');
+    if (!ep) {
+      showToast('Najpierw skonfiguruj adres jeżyk Galeria w Ustawieniach.');
+      return;
+    }
+    window.open(ep, '_blank', 'noopener');
+  });
+}
 
 if ($('jg-galleries-list')) {
   $('jg-galleries-list').addEventListener('click', async (e) => {
@@ -3271,6 +3474,11 @@ if ($('jg-galleries-list')) {
     if (copyBtn) {
       await navigator.clipboard?.writeText(copyBtn.dataset.jgCopy);
       showToast('Skopiowano link do galerii klienta!');
+      return;
+    }
+    const coverBtn = e.target.closest('[data-jg-cover]');
+    if (coverBtn) {
+      openJgCoverModal(coverBtn.dataset.jgCover);
       return;
     }
     const expBtn = e.target.closest('[data-jg-expiry]');

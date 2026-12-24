@@ -615,3 +615,25 @@ def test_galeria_zero_default_expiry_and_utc_date(tmp_path: Path, monkeypatch):
     res_90 = upload_folder_to_jezyk_galeria(jpg_dir, gallery_name="90 Dni", slug="gal-90", expiry_days=90)
     assert res_90["expires_at"] == expected_90_utc
     assert captured_payloads[-1]["expires_at"] == expected_90_utc
+
+
+def test_cover_picker_and_site_profile_markers():
+    """Weryfikuje obecność pickera okładki galerii (Okładka) oraz panelu strony wizytówkowej."""
+    from fotoflow.models import JezykGaleriaPatchRequest
+
+    req = JezykGaleriaPatchRequest(cover_photo_id="p_123")
+    assert req.cover_photo_id == "p_123"
+
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (root / "web" / "app.js").read_text(encoding="utf-8")
+    for marker in (
+        'id="jg-cover-modal-backdrop"',
+        'id="jg-panel-site"',
+        'id="btn-jg-site-upload-hero"',
+        'data-jg-tab="site"',
+    ):
+        assert marker in html
+    assert "data-jg-cover=" in app_js
+    assert "function openJgCoverModal" in app_js
+    assert "function loadJezykSiteProfile" in app_js

@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -37,13 +37,18 @@ from .gdrive import (
 )
 from .jezyk_galeria import (
     delete_remote_gallery,
+    fetch_remote_gallery_thumb,
     get_galeria_status,
+    get_remote_gallery_detail,
     get_remote_gallery_selections,
+    get_remote_site_profile,
     list_remote_galleries,
     save_galeria_config,
     test_galeria_connection,
     update_remote_gallery,
+    update_remote_site_profile,
     upload_folder_to_jezyk_galeria,
+    upload_remote_site_asset,
 )
 from .models import (
     CalibrateReferenceRequest,
@@ -759,6 +764,60 @@ def api_galeria_patch(slug: str, req: JezykGaleriaPatchRequest):
 def api_galeria_delete(slug: str):
     try:
         return delete_remote_gallery(slug)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/galeria/galleries/{slug}/detail")
+def api_galeria_detail(slug: str):
+    try:
+        return get_remote_gallery_detail(slug)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/galeria/galleries/{slug}/photos/{photo_id}/thumb")
+def api_galeria_photo_thumb(slug: str, photo_id: str):
+    try:
+        data, ctype = fetch_remote_gallery_thumb(slug, photo_id)
+        return Response(
+            content=data,
+            media_type=ctype,
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/galeria/profile")
+def api_galeria_get_profile():
+    try:
+        return get_remote_site_profile()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put("/api/galeria/profile")
+def api_galeria_put_profile(payload: dict[str, Any]):
+    try:
+        return update_remote_site_profile(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/galeria/site-assets/{slot}")
+async def api_galeria_upload_site_asset(
+    slot: str,
+    file: UploadFile = File(...),
+    max_dim: int = Form(2400),
+):
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Plik jest pusty.")
+    if len(raw) > 35 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Plik jest za duży (maks. 35 MB).")
+    try:
+        return upload_remote_site_asset(slot, raw, filename=file.filename or "image.jpg", max_dim=max_dim)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -185,6 +185,74 @@ def get_remote_gallery_selections(slug: str) -> dict[str, Any]:
         return res.json()
 
 
+def get_remote_gallery_detail(slug: str) -> dict[str, Any]:
+    ep, tok = _require_credentials()
+    qslug = quote(slug, safe="")
+    with httpx.Client(timeout=20.0) as client:
+        res = client.get(f"{ep}/api/admin/galleries/{qslug}", headers=_auth_headers(tok))
+        _raise_for_api_error(res, "Nie udało się pobrać szczegółów galerii")
+        return res.json()
+
+
+def fetch_remote_gallery_thumb(slug: str, photo_id: str) -> tuple[bytes, str]:
+    ep, tok = _require_credentials()
+    qslug = quote(slug, safe="")
+    qpid = quote(photo_id, safe="")
+    with httpx.Client(timeout=20.0) as client:
+        res = client.get(f"{ep}/api/admin/galleries/{qslug}/photos/{qpid}/thumb", headers=_auth_headers(tok))
+        _raise_for_api_error(res, "Nie udało się pobrać miniatury zdjęcia")
+        return res.content, res.headers.get("content-type", "image/jpeg")
+
+
+def get_remote_site_profile() -> dict[str, Any]:
+    ep, tok = _require_credentials()
+    with httpx.Client(timeout=20.0) as client:
+        res = client.get(f"{ep}/api/admin/profile", headers=_auth_headers(tok))
+        _raise_for_api_error(res, "Nie udało się pobrać profilu strony wizytówkowej")
+        return res.json()
+
+
+def update_remote_site_profile(patch: dict[str, Any]) -> dict[str, Any]:
+    ep, tok = _require_credentials()
+    with httpx.Client(timeout=20.0) as client:
+        res = client.put(
+            f"{ep}/api/admin/profile",
+            headers={**_auth_headers(tok), "Content-Type": "application/json"},
+            json=patch,
+        )
+        _raise_for_api_error(res, "Nie udało się zapisać profilu strony wizytówkowej")
+        return res.json()
+
+
+def upload_remote_site_asset(
+    slot: str,
+    raw_bytes: bytes,
+    filename: str = "image.jpg",
+    max_dim: int = 2400,
+) -> dict[str, Any]:
+    clean_slot = re.sub(r"[^a-zA-Z0-9_-]+", "-", (slot or "").strip()).strip("-")
+    if not clean_slot:
+        raise ValueError("Nieprawidłowa nazwa zasobu.")
+    with Image.open(io.BytesIO(raw_bytes)) as raw_im:
+        im = ImageOps.exif_transpose(raw_im).convert("RGB")
+        limit = max(320, min(int(max_dim), 4096))
+        im.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=89, optimize=True, progressive=True)
+        jpeg_bytes = buf.getvalue()
+
+    ep, tok = _require_credentials()
+    safe_name = f"{clean_slot}.jpg"
+    with httpx.Client(timeout=45.0) as client:
+        res = client.post(
+            f"{ep}/api/admin/site-assets/{quote(clean_slot, safe='')}",
+            headers=_auth_headers(tok),
+            files={"file": (safe_name, jpeg_bytes, "image/jpeg")},
+        )
+        _raise_for_api_error(res, "Nie udało się wgrać grafiki strony wizytówkowej")
+        return res.json()
+
+
 def _clean_chapter_name(folder_name: str) -> str:
     cleaned = re.sub(r"^\d+[\s._-]+", "", folder_name).replace("_", " ").strip()
     return cleaned or "Galeria"

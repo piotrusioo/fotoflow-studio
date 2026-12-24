@@ -289,6 +289,44 @@ describe("jeżyk Galeria + Portfolio Worker", () => {
     expect(subFavZipLatin).toContain("002_DSC002.jpg");
     expect(subFavZipLatin).not.toContain("003_DSC003.jpg");
 
+    // Admin thumbnail endpoint works even for password-protected galleries, and PATCH cover_photo_id updates is_cover
+    const adminThumbRes = await SELF.fetch(
+      `https://twojadomena.pl/api/admin/galleries/sesja-slubna/photos/${uploadedIds[0]}/thumb`,
+      { headers: adminHeaders() }
+    );
+    expect(adminThumbRes.status).toBe(200);
+    expect(adminThumbRes.headers.get("Content-Type")).toContain("image/jpeg");
+
+    const patchCoverRes = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/sesja-slubna", {
+      method: "PATCH",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ cover_photo_id: uploadedIds[1] }),
+    });
+    expect(patchCoverRes.status).toBe(200);
+    const detailAfterCover = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/sesja-slubna", {
+      headers: adminHeaders(),
+    });
+    const detailJson = await detailAfterCover.json<{ photos: Array<{ id: string; is_cover: boolean }> }>();
+    expect(detailJson.photos.find((p) => p.id === uploadedIds[1])?.is_cover).toBe(true);
+    expect(detailJson.photos.find((p) => p.id === uploadedIds[0])?.is_cover).toBe(false);
+
+    // Public site asset upload (Hero / portfolio) stored in R2 and served via /api/site/assets/:name
+    const heroBytes = new TextEncoder().encode("JEZYK_HERO_TEST_BYTES");
+    const siteForm = new FormData();
+    siteForm.append("file", new File([heroBytes], "hero.jpg", { type: "image/jpeg" }));
+    const uploadSiteRes = await SELF.fetch("https://twojadomena.pl/api/admin/site-assets/hero", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: siteForm,
+    });
+    expect(uploadSiteRes.status).toBe(201);
+    const uploadSiteJson = await uploadSiteRes.json<{ ok: boolean; name: string; url: string }>();
+    expect(uploadSiteJson.ok).toBe(true);
+    expect(uploadSiteJson.name).toBe("hero.jpg");
+    const publicAssetRes = await SELF.fetch(`https://twojadomena.pl${uploadSiteJson.url}`);
+    expect(publicAssetRes.status).toBe(200);
+    expect(new Uint8Array(await publicAssetRes.arrayBuffer())).toEqual(heroBytes);
+
     // 9. Expiration date enforcement
     await SELF.fetch("https://twojadomena.pl/api/admin/galleries/sesja-slubna", {
       method: "PATCH",

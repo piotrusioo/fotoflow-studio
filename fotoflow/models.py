@@ -365,6 +365,7 @@ class JezykGaleriaPatchRequest(BaseModel):
     proofing_enabled: Optional[bool] = None
     expires_at: Optional[str] = None
     password: Optional[str] = None
+    cover_photo_id: Optional[str] = None
     studio_session_id: Optional[str] = None
 
 

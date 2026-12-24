@@ -332,7 +332,7 @@ export function renderPortfolioPage(profile: SiteProfile, galleryPathPrefix = "/
     }
     .pf-card.landscape { aspect-ratio: 4 / 3; }
     .pf-card:hover { transform: translateY(-3px); box-shadow: 0 14px 36px rgba(28, 27, 25, 0.12); }
-    .pf-card img { width: 100%; height: 100%; object-fit: cover; }
+    .pf-card img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; }
     .pf-art {
       width: 100%;
       height: 100%;

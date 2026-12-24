@@ -440,6 +440,37 @@ async function handleAdminApi(
     return jsonResponse(updated);
   }
 
+  // Upload public site asset (hero / portfolio photos) to R2 under site/<slot>.<ext>
+  const sam = /^\/api\/admin\/site-assets\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})$/.exec(path);
+  if (sam && request.method === "POST") {
+    const slot = sam[1];
+    const form = await request.formData();
+    const file = form.get("file");
+    if (!(file instanceof File)) {
+      return jsonResponse({ error: "Brak pliku w polu 'file'." }, 400);
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      return jsonResponse({ error: "Plik przekracza limit 20 MB." }, 400);
+    }
+    const ftype = (file.type || "").toLowerCase();
+    const fname = (file.name || "").toLowerCase();
+    let ext = "jpg";
+    let contentType = "image/jpeg";
+    if (ftype === "image/png" || fname.endsWith(".png")) {
+      ext = "png";
+      contentType = "image/png";
+    } else if (ftype === "image/webp" || fname.endsWith(".webp")) {
+      ext = "webp";
+      contentType = "image/webp";
+    }
+    const name = `${slot}.${ext}`;
+    const key = `site/${name}`;
+    await env.PHOTOS.put(key, await file.arrayBuffer(), {
+      httpMetadata: { contentType },
+    });
+    return jsonResponse({ ok: true, name, url: `/api/site/assets/${name}?v=${Date.now()}` }, 201);
+  }
+
   // List contact inquiries
   if (path === "/api/admin/inquiries" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT * FROM contact_inquiries ORDER BY created_at DESC LIMIT 100").all();
@@ -473,6 +504,7 @@ async function handleAdminApi(
         expired: isGalleryExpired(g.expires_at),
         days_remaining: computeDaysRemaining(g.expires_at),
         studio_session_id: g.studio_session_id,
+        cover_photo_id: g.cover_photo_id || null,
         client_note: g.client_note,
         selection_submitted_at: g.selection_submitted_at,
         photo_count: Number(g.photo_count || 0),
@@ -864,6 +896,26 @@ async function handleAdminApi(
     );
   }
 
+  // GET photo thumbnail as admin (works even for password-protected galleries, e.g. cover picker)
+  const adminThumbMatch = /^photos\/([^/]+)\/thumb$/.exec(subpath);
+  if (adminThumbMatch && request.method === "GET") {
+    const pid = safeDecodeURIComponent(adminThumbMatch[1]);
+    if (!pid) return jsonResponse({ error: "Nieprawidłowe ID zdjęcia." }, 400);
+    const row = await env.DB.prepare(
+      "SELECT r2_thumb_key, r2_full_key FROM photos WHERE id = ? AND gallery_slug = ?"
+    )
+      .bind(pid, slug)
+      .first<{ r2_thumb_key: string; r2_full_key: string }>();
+    if (!row) return jsonResponse({ error: "Nie znaleziono zdjęcia." }, 404);
+    const key = row.r2_thumb_key || row.r2_full_key;
+    const obj = await env.PHOTOS.get(key);
+    if (!obj) return jsonResponse({ error: "Brak pliku w R2." }, 404);
+    const headers = new Headers();
+    headers.set("Content-Type", obj.httpMetadata?.contentType || "image/jpeg");
+    headers.set("Cache-Control", "private, max-age=3600");
+    return new Response(obj.body, { status: 200, headers });
+  }
+
   // GET client heart selections (for jeżyk desktop app pull-selections)
   if (subpath === "selections" && request.method === "GET") {
     const rows = await env.DB.prepare(
@@ -935,6 +987,17 @@ export default {
         return jsonResponse({ error: "Nieznany punkt końcowy galerii." }, 404);
       }
 
+      // Public site assets (hero / portfolio photos stored in R2)
+      const siteAssetMatch = /^\/api\/site\/assets\/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,80})$/.exec(path);
+      if (siteAssetMatch && request.method === "GET" && !siteAssetMatch[1].includes("..")) {
+        const obj = await env.PHOTOS.get(`site/${siteAssetMatch[1]}`);
+        if (!obj) return new Response("Not Found", { status: 404 });
+        const headers = new Headers();
+        headers.set("Content-Type", obj.httpMetadata?.contentType || "image/jpeg");
+        headers.set("Cache-Control", "public, max-age=31536000, immutable");
+        return new Response(obj.body, { status: 200, headers });
+      }
+
       // Public Portfolio API
       if (path.startsWith("/api/public/")) {
         const res = await handlePublicApi(request, env, path);
@@ -978,7 +1041,7 @@ export default {
         const profile = await getSiteProfile(env.DB, env.STUDIO_NAME, env.STUDIO_TAGLINE);
         const prefix = isGallerySubdomain(url, env) ? "/" : "/g/";
         return htmlResponse(renderPortfolioPage(profile, prefix), 200, {
-          "Cache-Control": "public, max-age=60",
+          "Cache-Control": "public, max-age=0, must-revalidate",
         });
       }
 
