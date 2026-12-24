@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS site_profile (
   instagram TEXT NOT NULL DEFAULT '@mojestudio.fotografia',
   facebook_url TEXT NOT NULL DEFAULT '',
   hero_photo_url TEXT NOT NULL DEFAULT '',
+  logo_light_url TEXT NOT NULL DEFAULT '',
+  logo_dark_url TEXT NOT NULL DEFAULT '',
   packages_json TEXT NOT NULL DEFAULT '[]',
   portfolio_json TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL

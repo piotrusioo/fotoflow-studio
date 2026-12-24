@@ -3387,17 +3387,42 @@ if ($('jg-cover-grid')) {
   });
 }
 
+function resolveSiteAssetPreviewSrc(rawUrl) {
+  const raw = (rawUrl || '').trim();
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return '';
+  const ep = (state.jezykGaleriaStatus?.endpoint_url || '').replace(/\/+$/, '');
+  return `${ep}${raw.startsWith('/') ? '' : '/'}${raw}`;
+}
+
 function renderSiteHeroPreview(heroUrl) {
   const wrap = $('jg-site-hero-preview');
   if (!wrap) return;
-  const raw = (heroUrl || '').trim();
-  if (!raw) {
+  const fullSrc = resolveSiteAssetPreviewSrc(heroUrl);
+  if (!fullSrc) {
     wrap.innerHTML = '<div class="jg-hero-empty">Brak zdjęcia startowego — wgraj zdjęcie poziome z dysku</div>';
     return;
   }
-  const ep = (state.jezykGaleriaStatus?.endpoint_url || '').replace(/\/+$/, '');
-  const fullSrc = /^https?:\/\//i.test(raw) ? raw : `${ep}${raw.startsWith('/') ? '' : '/'}${raw}`;
   wrap.innerHTML = `<img src="${escapeHtml(fullSrc)}" alt="Podgląd zdjęcia startowego Hero" />`;
+}
+
+function renderSiteLogoPreview(previewId, logoUrl, altLabel) {
+  const wrap = $(previewId);
+  if (!wrap) return;
+  const fullSrc = resolveSiteAssetPreviewSrc(logoUrl);
+  if (!fullSrc) {
+    wrap.innerHTML = '<div class="jg-logo-empty">Brak — wyświetla monogram i nazwę studia</div>';
+    return;
+  }
+  const img = document.createElement('img');
+  img.src = fullSrc;
+  img.alt = altLabel;
+  img.addEventListener('error', () => {
+    wrap.innerHTML = '<div class="jg-logo-empty">Nie udało się wczytać podglądu — sprawdź adres lub wgraj PNG</div>';
+  }, { once: true });
+  wrap.innerHTML = '';
+  wrap.appendChild(img);
 }
 
 async function loadJezykSiteProfile() {
@@ -3406,6 +3431,8 @@ async function loadJezykSiteProfile() {
   try {
     const p = await api('/api/galeria/profile');
     if ($('jg-site-hero-url')) $('jg-site-hero-url').value = p.hero_photo_url || '';
+    if ($('jg-site-logo-light-url')) $('jg-site-logo-light-url').value = p.logo_light_url || '';
+    if ($('jg-site-logo-dark-url')) $('jg-site-logo-dark-url').value = p.logo_dark_url || '';
     if ($('jg-site-name')) $('jg-site-name').value = p.studio_name || '';
     if ($('jg-site-initial')) $('jg-site-initial').value = p.brand_initial || '';
     if ($('jg-site-tagline')) $('jg-site-tagline').value = p.tagline || '';
@@ -3416,6 +3443,8 @@ async function loadJezykSiteProfile() {
     if ($('jg-site-facebook')) $('jg-site-facebook').value = p.facebook_url || '';
     if ($('jg-site-bio')) $('jg-site-bio').value = p.bio || '';
     renderSiteHeroPreview(p.hero_photo_url || '');
+    renderSiteLogoPreview('jg-site-logo-light-preview', p.logo_light_url || '', 'Podgląd logo jasnego');
+    renderSiteLogoPreview('jg-site-logo-dark-preview', p.logo_dark_url || '', 'Podgląd logo ciemnego');
     if (statusEl) statusEl.textContent = 'Wczytano dane strony.';
   } catch (err) {
     if (statusEl) statusEl.textContent = err.message;
@@ -3425,6 +3454,94 @@ async function loadJezykSiteProfile() {
 if ($('jg-site-hero-url')) {
   $('jg-site-hero-url').addEventListener('change', (e) => renderSiteHeroPreview(e.target.value));
 }
+
+function bindSiteLogoUploader({ inputId, fileId, btnId, clearBtnId, previewId, slot, field, label }) {
+  const urlInput = $(inputId);
+  const fileInput = $(fileId);
+  const btn = $(btnId);
+  const clearBtn = clearBtnId ? $(clearBtnId) : null;
+  if (urlInput) {
+    const syncPreview = (e) => renderSiteLogoPreview(previewId, e.target.value, label);
+    urlInput.addEventListener('change', syncPreview);
+    urlInput.addEventListener('input', syncPreview);
+  }
+  if (clearBtn) {
+    clearBtn.addEventListener('click', async () => {
+      const statusEl = $('jg-site-status');
+      clearBtn.disabled = true;
+      try {
+        if (urlInput) urlInput.value = '';
+        renderSiteLogoPreview(previewId, '', label);
+        await api('/api/galeria/profile', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ [field]: '' }),
+        });
+        if (statusEl) statusEl.textContent = `${label} usunięte — przywrócono monogram.`;
+        showToast(`Usunięto ${label.toLowerCase()} ze strony wizytówkowej.`);
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message;
+        showToast(err.message);
+      } finally {
+        clearBtn.disabled = false;
+      }
+    });
+  }
+  if (!btn || !fileInput) return;
+  btn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const statusEl = $('jg-site-status');
+    btn.disabled = true;
+    btn.textContent = 'Wgrywanie...';
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('max_dim', '1400');
+      const res = await fetch(`/api/galeria/site-assets/${encodeURIComponent(slot)}`, { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || data.error || `Błąd uploadu (HTTP ${res.status})`);
+      if (urlInput) urlInput.value = data.url;
+      renderSiteLogoPreview(previewId, data.url, label);
+      await api('/api/galeria/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: data.url }),
+      });
+      if (statusEl) statusEl.textContent = `${label} wgrane i zapisane!`;
+      showToast(`Zaktualizowano ${label.toLowerCase()} na stronie wizytówkowej!`);
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err.message;
+      showToast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Wgraj PNG';
+      e.target.value = '';
+    }
+  });
+}
+
+bindSiteLogoUploader({
+  inputId: 'jg-site-logo-light-url',
+  fileId: 'jg-site-logo-light-file',
+  btnId: 'btn-jg-site-upload-logo-light',
+  clearBtnId: 'btn-jg-site-clear-logo-light',
+  previewId: 'jg-site-logo-light-preview',
+  slot: 'logo-light',
+  field: 'logo_light_url',
+  label: 'Logo jasne',
+});
+bindSiteLogoUploader({
+  inputId: 'jg-site-logo-dark-url',
+  fileId: 'jg-site-logo-dark-file',
+  btnId: 'btn-jg-site-upload-logo-dark',
+  clearBtnId: 'btn-jg-site-clear-logo-dark',
+  previewId: 'jg-site-logo-dark-preview',
+  slot: 'logo-dark',
+  field: 'logo_dark_url',
+  label: 'Logo ciemne',
+});
 if ($('btn-jg-site-upload-hero') && $('jg-site-hero-file')) {
   $('btn-jg-site-upload-hero').addEventListener('click', () => $('jg-site-hero-file').click());
   $('jg-site-hero-file').addEventListener('change', async (e) => {
@@ -3468,6 +3585,8 @@ if ($('btn-jg-site-save')) {
     try {
       const payload = {
         hero_photo_url: $('jg-site-hero-url')?.value.trim() || '',
+        logo_light_url: $('jg-site-logo-light-url')?.value.trim() || '',
+        logo_dark_url: $('jg-site-logo-dark-url')?.value.trim() || '',
         studio_name: $('jg-site-name')?.value.trim() || '',
         brand_initial: $('jg-site-initial')?.value.trim() || '',
         tagline: $('jg-site-tagline')?.value.trim() || '',

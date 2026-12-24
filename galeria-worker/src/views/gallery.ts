@@ -5,6 +5,7 @@ import {
   formatPlDate,
   formatShortPlDate,
   phoneHref,
+  safeAssetUrl,
   SHARED_FONTS_HEAD,
   SHARED_TOKENS_CSS,
 } from "./shared";
@@ -17,6 +18,7 @@ export function renderPasswordGate(
 ): string {
   const titleHtml = formatEditorialTitle(gallery.title);
   const studioName = escapeHtml(profile.studio_name);
+  const logoLightUrl = escapeHtml(safeAssetUrl(profile.logo_light_url));
 
   return `<!DOCTYPE html>
 <html lang="pl">
@@ -48,6 +50,16 @@ export function renderPasswordGate(
       color: rgba(229, 203, 148, 0.85);
       margin-bottom: 22px;
       text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .gate-brand-logo {
+      display: block;
+      height: 64px;
+      width: auto;
+      max-width: min(260px, 78vw);
+      object-fit: contain;
     }
     .pw-card {
       width: 100%;
@@ -174,7 +186,11 @@ export function renderPasswordGate(
   </style>
 </head>
 <body>
-  <a class="gate-brand" href="/">${studioName}</a>
+  <a class="gate-brand" href="/">${
+    logoLightUrl
+      ? `<img class="gate-brand-logo" src="${logoLightUrl}" alt="${studioName}" decoding="async" data-logo-fallback="text" />`
+      : studioName
+  }</a>
   <div class="pw-card">
     <div class="pw-cover-top">
       ${coverUrl ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(gallery.title)}" />` : ""}
@@ -201,6 +217,15 @@ export function renderPasswordGate(
   </div>
 
   <script>
+    document.querySelectorAll('img[data-logo-fallback]').forEach((img) => {
+      const swap = () => {
+        if (img.dataset.fallbackApplied === '1') return;
+        img.dataset.fallbackApplied = '1';
+        img.replaceWith(document.createTextNode(img.alt || ''));
+      };
+      img.addEventListener('error', swap, { once: true });
+      if (img.complete && img.naturalWidth === 0) swap();
+    });
     const field = document.getElementById('pw-field');
     const toggle = document.getElementById('pw-toggle');
     const errEl = document.getElementById('pw-err');
@@ -243,13 +268,15 @@ export function renderPasswordGate(
 }
 
 export function renderExpiredGallery(gallery: GalleryRow, profile: SiteProfile): string {
+  const studioName = escapeHtml(profile.studio_name);
+  const logoDarkUrl = escapeHtml(safeAssetUrl(profile.logo_dark_url));
   return `<!DOCTYPE html>
 <html lang="pl">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Galeria wygasła — ${escapeHtml(profile.studio_name)}</title>
+  <title>Galeria wygasła — ${studioName}</title>
   ${SHARED_FONTS_HEAD}
   <style>
     ${SHARED_TOKENS_CSS}
@@ -271,6 +298,7 @@ export function renderExpiredGallery(gallery: GalleryRow, profile: SiteProfile):
       box-shadow: 0 28px 70px rgba(0,0,0,0.5);
     }
     .kicker { font-size: 10px; letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); font-weight: 600; margin-bottom: 10px; }
+    .expired-logo { display: block; height: 54px; width: auto; max-width: min(220px, 72vw); object-fit: contain; margin: 0 auto 14px; }
     h1 { font-family: var(--serif); font-size: 38px; font-weight: 500; margin-bottom: 12px; }
     h1 em { font-style: italic; color: var(--gold); }
     p { font-size: 13.5px; color: var(--muted); line-height: 1.6; margin-bottom: 22px; }
@@ -281,7 +309,11 @@ export function renderExpiredGallery(gallery: GalleryRow, profile: SiteProfile):
 </head>
 <body>
   <div class="card">
-    <div class="kicker">${escapeHtml(profile.studio_name)}</div>
+    ${
+      logoDarkUrl
+        ? `<img class="expired-logo" src="${logoDarkUrl}" alt="${studioName}" decoding="async" />`
+        : `<div class="kicker">${studioName}</div>`
+    }
     <h1>${formatEditorialTitle(gallery.title)}</h1>
     <p>Ta prywatna galeria była aktywna do <strong>${escapeHtml(formatShortPlDate(gallery.expires_at))}</strong> i została zarchiwizowana. Jeśli chcesz przedłużyć dostęp lub pobrać zdjęcia ponownie, skontaktuj się ze mną.</p>
     <div class="contact">
@@ -302,6 +334,7 @@ export function renderClientGallery(
   const titleHtml = formatEditorialTitle(gallery.title);
   const studioName = escapeHtml(profile.studio_name);
   const studioInitial = escapeHtml(profile.brand_initial || "M");
+  const logoLightUrl = escapeHtml(safeAssetUrl(profile.logo_light_url));
   const dateFull = formatPlDate(gallery.event_date);
   const dateShort = formatShortPlDate(gallery.event_date);
   const expiresShort = formatShortPlDate(gallery.expires_at);
@@ -402,6 +435,15 @@ export function renderClientGallery(
       align-items: center;
       gap: 12px;
       text-decoration: none;
+    }
+    .cover-brand-logo {
+      display: block;
+      height: 54px;
+      width: auto;
+      max-width: min(230px, 52vw);
+      object-fit: contain;
+      object-position: left center;
+      filter: drop-shadow(0 1px 10px rgba(0, 0, 0, 0.34));
     }
     .cover-brand-mark {
       width: 30px;
@@ -939,6 +981,7 @@ export function renderClientGallery(
       .photo-card { margin-bottom: 12px; }
     }
     @media (max-width: 640px) {
+      .cover-brand-logo { height: 44px; max-width: min(190px, 64vw); }
       .cover-right-nav { display: none; }
       .gal-date { display: none; }
       .gal-btn-dark span.full-lbl { display: none; }
@@ -975,8 +1018,11 @@ export function renderClientGallery(
 
     <div class="cover-topbar">
       <a class="cover-brand" href="/">
-        <div class="cover-brand-mark">${studioInitial}</div>
-        <span>${studioName}</span>
+        ${
+          logoLightUrl
+            ? `<img class="cover-brand-logo" src="${logoLightUrl}" alt="${studioName}" decoding="async" data-logo-fallback="cover" data-initial="${studioInitial}" />`
+            : `<div class="cover-brand-mark">${studioInitial}</div><span>${studioName}</span>`
+        }
       </a>
       <div class="cover-right-nav">
         ${dateFull ? `<span>${escapeHtml(dateFull)}</span>` : ""}
@@ -1081,6 +1127,23 @@ export function renderClientGallery(
   <div class="toast" id="toast"></div>
 
   <script>
+    document.querySelectorAll('img[data-logo-fallback="cover"]').forEach((img) => {
+      const swap = () => {
+        if (img.dataset.fallbackApplied === '1') return;
+        img.dataset.fallbackApplied = '1';
+        const frag = document.createDocumentFragment();
+        const mark = document.createElement('div');
+        mark.className = 'cover-brand-mark';
+        mark.textContent = img.dataset.initial || 'M';
+        const txt = document.createElement('span');
+        txt.textContent = img.alt || '';
+        frag.appendChild(mark);
+        frag.appendChild(txt);
+        img.replaceWith(frag);
+      };
+      img.addEventListener('error', swap, { once: true });
+      if (img.complete && img.naturalWidth === 0) swap();
+    });
     const DATA = ${bootstrapPayload};
     const selectedSet = new Set(DATA.selected_ids || []);
     let activeTab = 'all';

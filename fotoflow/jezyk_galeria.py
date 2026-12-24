@@ -230,24 +230,41 @@ def upload_remote_site_asset(
     filename: str = "image.jpg",
     max_dim: int = 2400,
 ) -> dict[str, Any]:
-    clean_slot = re.sub(r"[^a-zA-Z0-9_-]+", "-", (slot or "").strip()).strip("-")
-    if not clean_slot:
+    clean_slot = re.sub(r"[^a-zA-Z0-9_-]+", "-", (slot or "").strip()).strip("-_")[:64]
+    if not clean_slot or not clean_slot[0].isalnum():
         raise ValueError("Nieprawidłowa nazwa zasobu.")
     with Image.open(io.BytesIO(raw_bytes)) as raw_im:
-        im = ImageOps.exif_transpose(raw_im).convert("RGB")
+        orig_fmt = (raw_im.format or "").upper()
+        has_alpha = (
+            "A" in raw_im.getbands()
+            or "transparency" in raw_im.info
+            or raw_im.mode in ("RGBA", "LA", "PA")
+        )
+        preserve_png = orig_fmt == "PNG" or filename.lower().endswith(".png") or has_alpha
+        im = ImageOps.exif_transpose(raw_im)
         limit = max(320, min(int(max_dim), 4096))
-        im.thumbnail((limit, limit), Image.Resampling.LANCZOS)
         buf = io.BytesIO()
-        im.save(buf, format="JPEG", quality=89, optimize=True, progressive=True)
-        jpeg_bytes = buf.getvalue()
+        if preserve_png:
+            im = im.convert("RGBA")
+            im.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+            im.save(buf, format="PNG", optimize=True)
+            out_bytes = buf.getvalue()
+            safe_name = f"{clean_slot}.png"
+            content_type = "image/png"
+        else:
+            im = im.convert("RGB")
+            im.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+            im.save(buf, format="JPEG", quality=89, optimize=True, progressive=True)
+            out_bytes = buf.getvalue()
+            safe_name = f"{clean_slot}.jpg"
+            content_type = "image/jpeg"
 
     ep, tok = _require_credentials()
-    safe_name = f"{clean_slot}.jpg"
     with httpx.Client(timeout=45.0) as client:
         res = client.post(
             f"{ep}/api/admin/site-assets/{quote(clean_slot, safe='')}",
             headers=_auth_headers(tok),
-            files={"file": (safe_name, jpeg_bytes, "image/jpeg")},
+            files={"file": (safe_name, out_bytes, content_type)},
         )
         _raise_for_api_error(res, "Nie udało się wgrać grafiki strony wizytówkowej")
         return res.json()

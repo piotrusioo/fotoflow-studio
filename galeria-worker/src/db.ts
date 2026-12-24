@@ -34,6 +34,8 @@ export interface SiteProfile {
   instagram: string;
   facebook_url: string;
   hero_photo_url: string;
+  logo_light_url: string;
+  logo_dark_url: string;
   packages: PackageOffer[];
   portfolio: PortfolioItem[];
   updated_at: string;
@@ -243,6 +245,8 @@ export async function getSiteProfile(db: D1Database, envStudioName?: string, env
       instagram: "@mojestudio.fotografia",
       facebook_url: "",
       hero_photo_url: "",
+      logo_light_url: "",
+      logo_dark_url: "",
       packages: DEFAULT_PACKAGES,
       portfolio: DEFAULT_PORTFOLIO,
       updated_at: nowIso(),
@@ -277,6 +281,8 @@ export async function getSiteProfile(db: D1Database, envStudioName?: string, env
     instagram: String(row.instagram || "@mojestudio.fotografia"),
     facebook_url: String(row.facebook_url || ""),
     hero_photo_url: String(row.hero_photo_url || ""),
+    logo_light_url: String(row.logo_light_url || ""),
+    logo_dark_url: String(row.logo_dark_url || ""),
     packages,
     portfolio,
     updated_at: String(row.updated_at || nowIso()),
@@ -290,10 +296,22 @@ export async function upsertSiteProfile(
   envTagline?: string
 ): Promise<SiteProfile> {
   const cur = await getSiteProfile(db, envStudioName, envTagline);
+  const nextStudioName = patch.studio_name?.trim() || cur.studio_name;
+  const curDefaultInitial = cur.studio_name.trim().charAt(0).toUpperCase() || "M";
+  let nextBrandInitial: string;
+  if (patch.brand_initial !== undefined) {
+    const cleaned = String(patch.brand_initial).trim().slice(0, 4).toUpperCase();
+    nextBrandInitial = cleaned || nextStudioName.trim().charAt(0).toUpperCase() || "M";
+  } else if (patch.studio_name?.trim() && cur.brand_initial.toUpperCase() === curDefaultInitial) {
+    nextBrandInitial = nextStudioName.trim().charAt(0).toUpperCase() || "M";
+  } else {
+    nextBrandInitial = cur.brand_initial || nextStudioName.trim().charAt(0).toUpperCase() || "M";
+  }
+
   const next: SiteProfile = {
     ...cur,
-    studio_name: patch.studio_name?.trim() || cur.studio_name,
-    brand_initial: (patch.brand_initial || patch.studio_name || cur.studio_name).trim().charAt(0).toUpperCase() || "M",
+    studio_name: nextStudioName,
+    brand_initial: nextBrandInitial,
     tagline: patch.tagline !== undefined ? String(patch.tagline).trim() : cur.tagline,
     location: patch.location !== undefined ? String(patch.location).trim() : cur.location,
     bio: patch.bio !== undefined ? String(patch.bio).trim() : cur.bio,
@@ -302,6 +320,8 @@ export async function upsertSiteProfile(
     instagram: patch.instagram !== undefined ? String(patch.instagram).trim() : cur.instagram,
     facebook_url: patch.facebook_url !== undefined ? String(patch.facebook_url).trim() : cur.facebook_url,
     hero_photo_url: patch.hero_photo_url !== undefined ? String(patch.hero_photo_url).trim() : cur.hero_photo_url,
+    logo_light_url: patch.logo_light_url !== undefined ? String(patch.logo_light_url).trim() : cur.logo_light_url,
+    logo_dark_url: patch.logo_dark_url !== undefined ? String(patch.logo_dark_url).trim() : cur.logo_dark_url,
     packages: Array.isArray(patch.packages) && patch.packages.length ? patch.packages : cur.packages,
     portfolio: Array.isArray(patch.portfolio) && patch.portfolio.length ? patch.portfolio : cur.portfolio,
     updated_at: nowIso(),
@@ -311,8 +331,9 @@ export async function upsertSiteProfile(
     .prepare(
       `INSERT INTO site_profile (
         id, studio_name, brand_initial, tagline, location, bio, email, phone,
-        instagram, facebook_url, hero_photo_url, packages_json, portfolio_json, updated_at
-      ) VALUES ('main', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        instagram, facebook_url, hero_photo_url, logo_light_url, logo_dark_url,
+        packages_json, portfolio_json, updated_at
+      ) VALUES ('main', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         studio_name=excluded.studio_name,
         brand_initial=excluded.brand_initial,
@@ -324,6 +345,8 @@ export async function upsertSiteProfile(
         instagram=excluded.instagram,
         facebook_url=excluded.facebook_url,
         hero_photo_url=excluded.hero_photo_url,
+        logo_light_url=excluded.logo_light_url,
+        logo_dark_url=excluded.logo_dark_url,
         packages_json=excluded.packages_json,
         portfolio_json=excluded.portfolio_json,
         updated_at=excluded.updated_at`
@@ -339,6 +362,8 @@ export async function upsertSiteProfile(
       next.instagram,
       next.facebook_url,
       next.hero_photo_url,
+      next.logo_light_url,
+      next.logo_dark_url,
       JSON.stringify(next.packages),
       JSON.stringify(next.portfolio),
       next.updated_at
@@ -389,14 +414,16 @@ export function computeSelectionSummary(selectedCount: number): {
 
 const ensuredStatsDbs = new WeakSet<D1Database>();
 
-export async function ensureStatsSchema(db: D1Database): Promise<void> {
-  if (ensuredStatsDbs.has(db)) return;
-  const [gInfo, pInfo] = await Promise.all([
+export async function ensureStatsSchema(db: D1Database, force = false): Promise<void> {
+  if (!force && ensuredStatsDbs.has(db)) return;
+  const [gInfo, pInfo, spInfo] = await Promise.all([
     db.prepare("PRAGMA table_info(galleries)").all<{ name: string }>(),
     db.prepare("PRAGMA table_info(photos)").all<{ name: string }>(),
+    db.prepare("PRAGMA table_info(site_profile)").all<{ name: string }>(),
   ]);
   const gCols = new Set((gInfo.results || []).map((c) => c.name));
   const pCols = new Set((pInfo.results || []).map((c) => c.name));
+  const spCols = new Set((spInfo.results || []).map((c) => c.name));
 
   const alters: string[] = [];
   if (gCols.size > 0) {
@@ -408,6 +435,10 @@ export async function ensureStatsSchema(db: D1Database): Promise<void> {
   if (pCols.size > 0) {
     if (!pCols.has("downloads_count")) alters.push("ALTER TABLE photos ADD COLUMN downloads_count INTEGER NOT NULL DEFAULT 0");
   }
+  if (spCols.size > 0) {
+    if (!spCols.has("logo_light_url")) alters.push("ALTER TABLE site_profile ADD COLUMN logo_light_url TEXT NOT NULL DEFAULT ''");
+    if (!spCols.has("logo_dark_url")) alters.push("ALTER TABLE site_profile ADD COLUMN logo_dark_url TEXT NOT NULL DEFAULT ''");
+  }
 
   for (const sql of alters) {
     try {
@@ -417,7 +448,9 @@ export async function ensureStatsSchema(db: D1Database): Promise<void> {
       if (!msg.includes("duplicate column")) throw err;
     }
   }
-  ensuredStatsDbs.add(db);
+  if (gCols.size > 0 && pCols.size > 0 && spCols.size > 0) {
+    ensuredStatsDbs.add(db);
+  }
 }
 
 export async function recordGalleryView(db: D1Database, slug: string): Promise<void> {

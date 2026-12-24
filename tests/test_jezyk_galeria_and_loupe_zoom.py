@@ -631,13 +631,103 @@ def test_cover_picker_and_site_profile_markers():
         'id="jg-cover-modal-backdrop"',
         'id="jg-panel-site"',
         'id="btn-jg-site-upload-hero"',
+        'id="jg-site-logo-light-url"',
+        'id="jg-site-logo-dark-url"',
+        'id="btn-jg-site-upload-logo-light"',
+        'id="btn-jg-site-upload-logo-dark"',
+        'id="btn-jg-site-clear-logo-light"',
+        'id="btn-jg-site-clear-logo-dark"',
         'data-jg-tab="site"',
     ):
         assert marker in html
     assert "data-jg-cover=" in app_js
     assert "function openJgCoverModal" in app_js
     assert "function loadJezykSiteProfile" in app_js
+    assert "function bindSiteLogoUploader" in app_js
+    assert "logo_light_url" in app_js
+    assert "logo_dark_url" in app_js
     assert "function formatPlViews" in app_js
     assert "function formatPlDownloads" in app_js
     assert "views_count" in app_js
     assert "downloads_count" in app_js
+
+
+def test_upload_remote_site_asset_preserves_png_transparency_and_keeps_jpeg_for_photos(tmp_path: Path, monkeypatch):
+    """Weryfikuje zachowanie przezroczystości PNG (RGBA) dla logo oraz konwersję JPG dla zdjęć Hero."""
+    import fotoflow.jezyk_galeria as jg_mod
+
+    test_db = tmp_path / "site_asset_test.db"
+    monkeypatch.setattr(studio_db, "get_db_path", lambda: test_db)
+    monkeypatch.setattr(studio_db, "_INITIALIZED_PATH", None)
+    studio_db.init_db()
+    jg_mod.save_galeria_config(endpoint_url="http://127.0.0.1:9999", admin_token="tok-asset")
+
+    captured: list[tuple[str, str, bytes, str]] = []
+
+    class _Resp:
+        def __init__(self, payload: dict):
+            self.status_code = 201
+            self._payload = payload
+            self.text = json.dumps(payload)
+
+        def json(self):
+            return self._payload
+
+    class _Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url: str, headers=None, files=None):
+            fname, raw_out, ctype = files["file"]
+            captured.append((url, fname, raw_out, ctype))
+            return _Resp({"ok": True, "name": fname, "url": f"/api/site/assets/{fname}?v=1"})
+
+    monkeypatch.setattr(jg_mod.httpx, "Client", _Client)
+
+    # 1. Transparent RGBA PNG logo -> stays PNG with alpha channel preserved!
+    rgba = Image.new("RGBA", (200, 80), (0, 0, 0, 0))
+    rgba.putpixel((100, 40), (255, 255, 255, 255))
+    png_buf = io.BytesIO()
+    rgba.save(png_buf, format="PNG")
+    res_png = jg_mod.upload_remote_site_asset("logo-light", png_buf.getvalue(), filename="logo.png", max_dim=1400)
+    assert res_png["name"] == "logo-light.png"
+    url_p, fname_p, bytes_p, ctype_p = captured[-1]
+    assert url_p.endswith("/api/admin/site-assets/logo-light")
+    assert fname_p == "logo-light.png"
+    assert ctype_p == "image/png"
+    with Image.open(io.BytesIO(bytes_p)) as decoded:
+        assert decoded.format == "PNG"
+        assert "A" in decoded.getbands()
+        assert decoded.getpixel((0, 0))[3] == 0
+        assert decoded.getpixel((100, 40))[3] == 255
+
+    # 2. Palette PNG (mode P with transparency) + leading-underscore slot normalization
+    pal_buf = io.BytesIO()
+    rgba.quantize(colors=16).save(pal_buf, format="PNG")
+    res_pal = jg_mod.upload_remote_site_asset("_logo-dark_", pal_buf.getvalue(), filename="palette.png", max_dim=1400)
+    assert res_pal["name"] == "logo-dark.png"
+    url_pal, fname_pal, bytes_pal, ctype_pal = captured[-1]
+    assert url_pal.endswith("/api/admin/site-assets/logo-dark")
+    assert ctype_pal == "image/png"
+    with Image.open(io.BytesIO(bytes_pal)) as dec_pal:
+        assert dec_pal.format == "PNG"
+        assert "A" in dec_pal.getbands()
+        assert dec_pal.getpixel((0, 0))[3] == 0
+
+    # 3. Opaque JPEG hero photo -> stays JPEG
+    rgb = Image.new("RGB", (300, 200), (210, 180, 140))
+    jpg_buf = io.BytesIO()
+    rgb.save(jpg_buf, format="JPEG")
+    res_jpg = jg_mod.upload_remote_site_asset("hero", jpg_buf.getvalue(), filename="hero.jpg", max_dim=2400)
+    assert res_jpg["name"] == "hero.jpg"
+    _, fname_j, bytes_j, ctype_j = captured[-1]
+    assert fname_j == "hero.jpg"
+    assert ctype_j == "image/jpeg"
+    with Image.open(io.BytesIO(bytes_j)) as decoded_j:
+        assert decoded_j.format == "JPEG"

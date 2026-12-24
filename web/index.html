@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon-64.png?v=10" />
   <link rel="shortcut icon" href="/static/icon.ico?v=10" />
   <link rel="apple-touch-icon" sizes="512x512" href="/static/logo.png?v=10" />
-  <link rel="stylesheet" href="/static/styles.css?v=21" />
+  <link rel="stylesheet" href="/static/styles.css?v=22" />
 </head>
 <body>
   <!-- GÓRNY PASEK MODUŁÓW (Lightroom / Capture One) -->
@@ -792,6 +792,33 @@
 
             <div class="two-col" style="gap:10px; margin-top:10px;">
               <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jg-site-logo-light-url">Logo jasne PNG (na ciemne tło: Hero, menu, galeria)</label></div>
+                <div class="jg-logo-preview dark-bg" id="jg-site-logo-light-preview">
+                  <div class="jg-logo-empty">Brak — wyświetla monogram i nazwę studia</div>
+                </div>
+                <div class="input-inline" style="margin-top:6px;">
+                  <input type="text" id="jg-site-logo-light-url" placeholder="/api/site/assets/logo-light.png (opcjonalne)" />
+                  <input type="file" id="jg-site-logo-light-file" accept="image/png,image/webp,image/jpeg" style="display:none;" />
+                  <button class="btn btn-xs" id="btn-jg-site-upload-logo-light" type="button">Wgraj PNG</button>
+                  <button class="btn btn-xs" id="btn-jg-site-clear-logo-light" type="button" title="Usuń logo i przywróć monogram">Wyczyść</button>
+                </div>
+              </div>
+              <div class="ctrl-row">
+                <div class="ctrl-label"><label for="jg-site-logo-dark-url">Logo ciemne PNG (na jasne tło: pasek po przewinięciu, stopka)</label></div>
+                <div class="jg-logo-preview light-bg" id="jg-site-logo-dark-preview">
+                  <div class="jg-logo-empty">Brak — wyświetla monogram i nazwę studia</div>
+                </div>
+                <div class="input-inline" style="margin-top:6px;">
+                  <input type="text" id="jg-site-logo-dark-url" placeholder="/api/site/assets/logo-dark.png (opcjonalne)" />
+                  <input type="file" id="jg-site-logo-dark-file" accept="image/png,image/webp,image/jpeg" style="display:none;" />
+                  <button class="btn btn-xs" id="btn-jg-site-upload-logo-dark" type="button">Wgraj PNG</button>
+                  <button class="btn btn-xs" id="btn-jg-site-clear-logo-dark" type="button" title="Usuń logo i przywróć monogram">Wyczyść</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="two-col" style="gap:10px; margin-top:10px;">
+              <div class="ctrl-row">
                 <div class="ctrl-label"><label for="jg-site-name">Nazwa studia</label></div>
                 <input type="text" id="jg-site-name" placeholder="Moje Studio Fotografia" />
               </div>
@@ -1212,7 +1239,7 @@
   </div>
 
   <div class="toast" id="toast" role="status"></div>
-  <script src="/static/app.js?v=22"></script>
+  <script src="/static/app.js?v=24"></script>
   <script src="/static/studio_crm.js?v=21"></script>
 </body>
 </html>

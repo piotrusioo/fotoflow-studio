@@ -450,32 +450,74 @@ async function handleAdminApi(
     return jsonResponse(updated);
   }
 
-  // Upload public site asset (hero / portfolio photos) to R2 under site/<slot>.<ext>
+  // Upload public site asset (hero / logos / portfolio photos) to R2 under site/<slot>.<ext>
   const sam = /^\/api\/admin\/site-assets\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})$/.exec(path);
   if (sam && request.method === "POST") {
     const slot = sam[1];
-    const form = await request.formData();
+    const form = await request.formData().catch(() => null);
+    if (!form) {
+      return jsonResponse({ error: "Oczekiwano multipart/form-data." }, 400);
+    }
     const file = form.get("file");
     if (!(file instanceof File)) {
       return jsonResponse({ error: "Brak pliku w polu 'file'." }, 400);
+    }
+    if (file.size === 0) {
+      return jsonResponse({ error: "Plik jest pusty." }, 400);
     }
     if (file.size > 20 * 1024 * 1024) {
       return jsonResponse({ error: "Plik przekracza limit 20 MB." }, 400);
     }
     const ftype = (file.type || "").toLowerCase();
     const fname = (file.name || "").toLowerCase();
+    if (ftype.includes("svg") || ftype.includes("html") || fname.endsWith(".svg") || fname.endsWith(".html")) {
+      return jsonResponse({ error: "Nieobsługiwany format pliku. Użyj PNG, WebP lub JPEG." }, 400);
+    }
+    const buf = await file.arrayBuffer();
+    const head = new Uint8Array(buf.slice(0, 12));
+    const isPngBytes =
+      head.length >= 8 &&
+      head[0] === 0x89 &&
+      head[1] === 0x50 &&
+      head[2] === 0x4e &&
+      head[3] === 0x47 &&
+      head[4] === 0x0d &&
+      head[5] === 0x0a &&
+      head[6] === 0x1a &&
+      head[7] === 0x0a;
+    const isWebpBytes =
+      head.length >= 12 &&
+      head[0] === 0x52 &&
+      head[1] === 0x49 &&
+      head[2] === 0x46 &&
+      head[3] === 0x46 &&
+      head[8] === 0x57 &&
+      head[9] === 0x45 &&
+      head[10] === 0x42 &&
+      head[11] === 0x50;
+    const isJpegBytes = head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+
     let ext = "jpg";
     let contentType = "image/jpeg";
-    if (ftype === "image/png" || fname.endsWith(".png")) {
+    if (isPngBytes) {
       ext = "png";
       contentType = "image/png";
-    } else if (ftype === "image/webp" || fname.endsWith(".webp")) {
+    } else if (isWebpBytes) {
+      ext = "webp";
+      contentType = "image/webp";
+    } else if (isJpegBytes) {
+      ext = "jpg";
+      contentType = "image/jpeg";
+    } else if (ftype.startsWith("image/png") || (!ftype.startsWith("image/") && fname.endsWith(".png"))) {
+      ext = "png";
+      contentType = "image/png";
+    } else if (ftype.startsWith("image/webp") || (!ftype.startsWith("image/") && fname.endsWith(".webp"))) {
       ext = "webp";
       contentType = "image/webp";
     }
     const name = `${slot}.${ext}`;
     const key = `site/${name}`;
-    await env.PHOTOS.put(key, await file.arrayBuffer(), {
+    await env.PHOTOS.put(key, buf, {
       httpMetadata: { contentType },
     });
     return jsonResponse({ ok: true, name, url: `/api/site/assets/${name}?v=${Date.now()}` }, 201);
@@ -1009,14 +1051,27 @@ export default {
         return jsonResponse({ error: "Nieznany punkt końcowy galerii." }, 404);
       }
 
-      // Public site assets (hero / portfolio photos stored in R2)
+      // Public site assets (hero / logos / portfolio photos stored in R2)
       const siteAssetMatch = /^\/api\/site\/assets\/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,80})$/.exec(path);
       if (siteAssetMatch && request.method === "GET" && !siteAssetMatch[1].includes("..")) {
-        const obj = await env.PHOTOS.get(`site/${siteAssetMatch[1]}`);
+        const assetName = siteAssetMatch[1];
+        const obj = await env.PHOTOS.get(`site/${assetName}`);
         if (!obj) return new Response("Not Found", { status: 404 });
+        const lowerName = assetName.toLowerCase();
+        const fallbackType = lowerName.endsWith(".png")
+          ? "image/png"
+          : lowerName.endsWith(".webp")
+            ? "image/webp"
+            : "image/jpeg";
         const headers = new Headers();
-        headers.set("Content-Type", obj.httpMetadata?.contentType || "image/jpeg");
-        headers.set("Cache-Control", "public, max-age=31536000, immutable");
+        headers.set("Content-Type", obj.httpMetadata?.contentType || fallbackType);
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set(
+          "Cache-Control",
+          url.searchParams.has("v")
+            ? "public, max-age=31536000, immutable"
+            : "public, max-age=300, must-revalidate"
+        );
         return new Response(obj.body, { status: 200, headers });
       }
 

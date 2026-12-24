@@ -1,6 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import schemaSql from "../migrations/0001_init.sql?raw";
+import { ensureStatsSchema } from "../src/db";
 
 const ADMIN_TOKEN = "dev-jezyk-admin-token-change-me";
 
@@ -575,5 +576,357 @@ describe("jeżyk Galeria + Portfolio Worker", () => {
         headers: adminHeaders(),
       });
     }
+  });
+
+  it("renders upgraded editorial portfolio sections, lightbox & mobile drawer, and escapes hostile profile URLs/HTML", async () => {
+    const updateRes = await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        studio_name: "Atelier Światła <script>alert(1)</script> Fotografia",
+        tagline: "Naturalne kadry",
+        location: "Polska · Plenery",
+        bio: "Dyskretny reportaż <b>bez</b> pozowania.",
+        email: "studio@example.com",
+        phone: "+48 111 222 333",
+        instagram: "@atelier.swiatla",
+        facebook_url: "javascript:alert(1)",
+        hero_photo_url: "javascript:alert(2)",
+        portfolio: [
+          {
+            id: "t1",
+            category: "Śluby",
+            title: "Historia </script><img src=x>",
+            location: "Plener",
+            aspect: "portrait",
+            image_url: "/api/site/assets/hero.jpg",
+            palette: ["#ede6da", "#b8945a", "#24211e"],
+          },
+        ],
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+
+    const res = await SELF.fetch("https://twojadomena.pl/");
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    // All required wizytówka features present
+    expect(html).toContain('id="main-nav"');
+    expect(html).toContain('id="mobile-drawer"');
+    expect(html).toContain('id="pf-tabs"');
+    expect(html).toContain('id="pf-grid"');
+    expect(html).toContain('id="o-mnie"');
+    expect(html).toContain('id="oferta"');
+    expect(html).toContain('id="strefa-klienta"');
+    expect(html).toContain('id="client-zone-form"');
+    expect(html).toContain('id="kontakt"');
+    expect(html).toContain('id="contact-form"');
+    expect(html).toContain('id="pf-modal"');
+    expect(html).toContain('id="pf-modal-prev"');
+    expect(html).toContain('id="pf-modal-next"');
+    expect(html).toContain('id="pf-modal-counter"');
+
+    // Hostile HTML and javascript: URLs strictly neutralized
+    expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).not.toContain("javascript:alert(1)");
+    expect(html).not.toContain("javascript:alert(2)");
+    expect(html).not.toContain("</script><img");
+    expect(html).toContain("Atelier Światła &lt;script&gt;alert(1)&lt;/script&gt; <em>Fotografia</em>");
+
+    // Public gallery lookup returns 400 on empty query and 404 on unknown code
+    const emptyLookup = await SELF.fetch("https://twojadomena.pl/api/public/lookup-gallery", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: "   " }),
+    });
+    expect(emptyLookup.status).toBe(400);
+
+    const missLookup = await SELF.fetch("https://twojadomena.pl/api/public/lookup-gallery", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: "nieistniejaca-galeria" }),
+    });
+    expect(missLookup.status).toBe(404);
+
+    // Cleanup custom site_profile row in test DB
+    await env.DB.prepare("DELETE FROM site_profile WHERE id = 'main'").run();
+  });
+
+  it("handles empty portfolio, empty contact fields, protocol-relative hero URLs, trailing tagline dots, and balanced package counts", async () => {
+    const updateRes = await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        studio_name: "Minimal Studio Fotografia",
+        tagline: "Spokojne światło.",
+        location: "",
+        bio: "Reportaże ślubne.",
+        email: "",
+        phone: "",
+        instagram: "",
+        facebook_url: "",
+        hero_photo_url: "//evil.example/tracker.jpg",
+        portfolio: [],
+        packages: [
+          {
+            id: "p1",
+            badge: "Pakiet",
+            title: "Reportaż",
+            price: "Indywidualnie",
+            subtitle: "Cały dzień",
+            features: ["Galeria online"],
+          },
+          {
+            id: "p2",
+            badge: "Pakiet",
+            title: "Plener",
+            price: "Indywidualnie",
+            subtitle: "Złota godzina",
+            features: ["Paczka ZIP"],
+          },
+        ],
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+
+    const res = await SELF.fetch("https://twojadomena.pl/");
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    // Protocol-relative URL rejected
+    expect(html).not.toContain("//evil.example/tracker.jpg");
+    // No double dot after tagline
+    expect(html).not.toContain("Spokojne światło..");
+    expect(html).toContain("Spokojne światło. Ciepłe");
+    // Empty contact fields do not emit broken mailto: or # links
+    expect(html).not.toContain('href="mailto:"');
+    // Balanced 2-package grid class applied
+    expect(html).toContain('class="pkg-grid pkg-count-2"');
+    // Closed overlays start inert so hidden controls cannot be tabbed into
+    expect(html).toContain('id="mobile-drawer" role="dialog" aria-modal="true" aria-label="Menu nawigacji" aria-hidden="true" inert');
+    expect(html).toContain('id="pf-modal" role="dialog" aria-modal="true" aria-label="Podgląd historii z portfolio" aria-hidden="true" inert');
+
+    await env.DB.prepare("DELETE FROM site_profile WHERE id = 'main'").run();
+  });
+
+  it("supports transparent PNG logo uploads, responsive light/dark navbar+drawer+footer swapping, single-logo fallback, hostile URL rejection, and non-destructive D1 migration", async () => {
+    // 1. Upload mock PNG bytes (with PNG signature) for light & dark logo slots
+    const mockPngLight = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02, 0x03]);
+    const mockPngDark = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x04, 0x05, 0x06]);
+
+    const fdLight = new FormData();
+    fdLight.append("file", new File([mockPngLight], "logo-light.png", { type: "image/png" }));
+    const upLight = await SELF.fetch("https://twojadomena.pl/api/admin/site-assets/logo-light", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: fdLight,
+    });
+    expect(upLight.status).toBe(201);
+    const lightJson = await upLight.json<{ ok: boolean; name: string; url: string }>();
+    expect(lightJson.ok).toBe(true);
+    expect(lightJson.name).toBe("logo-light.png");
+    expect(lightJson.url).toMatch(/^\/api\/site\/assets\/logo-light\.png\?v=\d+$/);
+
+    const fetchedLight = await SELF.fetch(`https://twojadomena.pl${lightJson.url}`);
+    expect(fetchedLight.status).toBe(200);
+    expect(fetchedLight.headers.get("Content-Type")).toBe("image/png");
+    expect(fetchedLight.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(fetchedLight.headers.get("Cache-Control")).toContain("immutable");
+    expect(new Uint8Array(await fetchedLight.arrayBuffer())).toEqual(mockPngLight);
+
+    // Without ?v= cache-buster, asset must NOT be cached immutable for a year
+    const fetchedUnversioned = await SELF.fetch("https://twojadomena.pl/api/site/assets/logo-light.png");
+    expect(fetchedUnversioned.status).toBe(200);
+    expect(fetchedUnversioned.headers.get("Cache-Control")).not.toContain("immutable");
+
+    // Empty file and SVG uploads are rejected (400), while PNG magic bytes with generic MIME still save as .png
+    const fdEmpty = new FormData();
+    fdEmpty.append("file", new File([], "empty.png", { type: "image/png" }));
+    const upEmpty = await SELF.fetch("https://twojadomena.pl/api/admin/site-assets/logo-light", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: fdEmpty,
+    });
+    expect(upEmpty.status).toBe(400);
+
+    const fdSvg = new FormData();
+    fdSvg.append("file", new File([new TextEncoder().encode("<svg></svg>")], "x.svg", { type: "image/svg+xml" }));
+    const upSvg = await SELF.fetch("https://twojadomena.pl/api/admin/site-assets/logo-light", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: fdSvg,
+    });
+    expect(upSvg.status).toBe(400);
+
+    const fdSniff = new FormData();
+    fdSniff.append("file", new File([mockPngLight], "blob", { type: "application/octet-stream" }));
+    const upSniff = await SELF.fetch("https://twojadomena.pl/api/admin/site-assets/logo-sniff", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: fdSniff,
+    });
+    expect(upSniff.status).toBe(201);
+    const sniffJson = await upSniff.json<{ name: string }>();
+    expect(sniffJson.name).toBe("logo-sniff.png");
+
+    const fdDark = new FormData();
+    fdDark.append("file", new File([mockPngDark], "logo-dark.png", { type: "image/png" }));
+    const upDark = await SELF.fetch("https://twojadomena.pl/api/admin/site-assets/logo-dark", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: fdDark,
+    });
+    expect(upDark.status).toBe(201);
+    const darkJson = await upDark.json<{ ok: boolean; name: string; url: string }>();
+    expect(darkJson.name).toBe("logo-dark.png");
+
+    // 2. Both light & dark logos set: navbar auto-swaps, mobile drawer + client zone use light, footer uses dark;
+    //    custom multi-letter brand_initial is preserved across partial logo-only PUT updates
+    const putBoth = await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        studio_name: "Atelier Testowe Fotografia",
+        brand_initial: "AT",
+        logo_light_url: lightJson.url,
+        logo_dark_url: darkJson.url,
+      }),
+    });
+    expect(putBoth.status).toBe(200);
+    const profBoth = await putBoth.json<{ brand_initial: string; logo_light_url: string; logo_dark_url: string }>();
+    expect(profBoth.brand_initial).toBe("AT");
+    expect(profBoth.logo_light_url).toBe(lightJson.url);
+    expect(profBoth.logo_dark_url).toBe(darkJson.url);
+
+    // Partial update (as triggered by desktop logo upload) must preserve brand_initial "AT"
+    const partialLogoPut = await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ logo_light_url: lightJson.url }),
+    });
+    expect(partialLogoPut.status).toBe(200);
+    const afterPartial = await partialLogoPut.json<{ brand_initial: string }>();
+    expect(afterPartial.brand_initial).toBe("AT");
+
+    const pageBoth = await (await SELF.fetch("https://twojadomena.pl/")).text();
+    expect(pageBoth).toContain('class="nav-brand has-logo"');
+    expect(pageBoth).toContain(`class="nav-logo nav-logo-light" src="${lightJson.url}"`);
+    expect(pageBoth).toContain(`class="nav-logo nav-logo-dark" src="${darkJson.url}"`);
+    expect(pageBoth).toContain(`class="drawer-logo" src="${lightJson.url}"`);
+    expect(pageBoth).toContain(`class="cz-brand-logo" src="${lightJson.url}"`);
+    expect(pageBoth).toContain(`class="footer-logo" src="${darkJson.url}"`);
+    expect(pageBoth).toContain("function replaceBrokenLogo");
+    expect(pageBoth).not.toContain('<span class="brand-mark">');
+    expect(pageBoth).not.toContain('<span class="footer-brand-mark">');
+
+    // Client gallery password gate & cover also pick up logo_light_url
+    await SELF.fetch("https://twojadomena.pl/api/admin/galleries", {
+      method: "POST",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ slug: "logo-gal-test", title: "Test Logo", password: "abc" }),
+    });
+    const gateHtml = await (await SELF.fetch("https://twojadomena.pl/g/logo-gal-test")).text();
+    expect(gateHtml).toContain(`class="gate-brand-logo" src="${lightJson.url}"`);
+    const galAuth = await SELF.fetch("https://twojadomena.pl/api/g/logo-gal-test/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "abc" }),
+    });
+    const galCookie = (galAuth.headers.get("Set-Cookie") || "").split(";")[0];
+    const galHtml = await (await SELF.fetch("https://twojadomena.pl/g/logo-gal-test", { headers: { Cookie: galCookie } })).text();
+    expect(galHtml).toContain(`class="cover-brand-logo" src="${lightJson.url}"`);
+    await SELF.fetch("https://twojadomena.pl/api/admin/galleries/logo-gal-test", {
+      method: "DELETE",
+      headers: adminHeaders(),
+    });
+
+    // 3. Only logo_light_url set: dark slots show light logo, light slots gracefully fall back to monogram
+    await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ logo_light_url: lightJson.url, logo_dark_url: "" }),
+    });
+    const pageLightOnly = await (await SELF.fetch("https://twojadomena.pl/")).text();
+    expect(pageLightOnly).toContain(`class="nav-logo nav-logo-light" src="${lightJson.url}"`);
+    expect(pageLightOnly).not.toContain("nav-logo-dark");
+    expect(pageLightOnly).toContain(`class="drawer-logo" src="${lightJson.url}"`);
+    expect(pageLightOnly).toContain('<span class="brand-mark">');
+    expect(pageLightOnly).toContain('<span class="footer-brand-mark">');
+
+    // 4. Only logo_dark_url set: light slots show dark logo, dark slots gracefully fall back to monogram
+    await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ logo_light_url: "", logo_dark_url: darkJson.url }),
+    });
+    const pageDarkOnly = await (await SELF.fetch("https://twojadomena.pl/")).text();
+    expect(pageDarkOnly).toContain(`class="nav-logo nav-logo-dark" src="${darkJson.url}"`);
+    expect(pageDarkOnly).not.toContain('class="nav-logo nav-logo-light"');
+    expect(pageDarkOnly).not.toContain('class="drawer-logo"');
+    expect(pageDarkOnly).toContain(`class="footer-logo" src="${darkJson.url}"`);
+    expect(pageDarkOnly).toContain('<span class="brand-mark">');
+
+    // 5. Hostile logo URLs are rejected and gracefully fall back to monogram + studio name
+    await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        logo_light_url: "javascript:alert(1)",
+        logo_dark_url: "//evil.example/logo.png",
+      }),
+    });
+    const pageHostile = await (await SELF.fetch("https://twojadomena.pl/")).text();
+    expect(pageHostile).not.toContain("javascript:alert(1)");
+    expect(pageHostile).not.toContain("//evil.example/logo.png");
+    expect(pageHostile).not.toContain('class="nav-brand has-logo"');
+    expect(pageHostile).toContain('<span class="brand-mark">');
+    expect(pageHostile).toContain('<span class="footer-brand-mark">');
+
+    // 6. Non-destructive D1 migration from legacy site_profile table missing logo_light_url / logo_dark_url
+    await env.DB.prepare("DROP TABLE site_profile").run();
+    await env.DB.prepare(
+      `CREATE TABLE site_profile (
+        id TEXT PRIMARY KEY,
+        studio_name TEXT NOT NULL DEFAULT 'Moje Studio Fotografia',
+        brand_initial TEXT NOT NULL DEFAULT 'M',
+        tagline TEXT NOT NULL DEFAULT '',
+        location TEXT NOT NULL DEFAULT '',
+        bio TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        instagram TEXT NOT NULL DEFAULT '',
+        facebook_url TEXT NOT NULL DEFAULT '',
+        hero_photo_url TEXT NOT NULL DEFAULT '',
+        packages_json TEXT NOT NULL DEFAULT '[]',
+        portfolio_json TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT NOT NULL
+      )`
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO site_profile (id, studio_name, brand_initial, updated_at) VALUES ('main', 'Legacy Studio', 'L', '2026-01-01T00:00:00Z')"
+    ).run();
+
+    await ensureStatsSchema(env.DB, true);
+    const afterMig = await SELF.fetch("https://twojadomena.pl/api/admin/profile", { headers: adminHeaders() });
+    expect(afterMig.status).toBe(200);
+    const migProfile = await afterMig.json<{ studio_name: string; logo_light_url: string; logo_dark_url: string }>();
+    expect(migProfile.studio_name).toBe("Legacy Studio");
+    expect(migProfile.logo_light_url).toBe("");
+    expect(migProfile.logo_dark_url).toBe("");
+
+    const saveAfterMig = await SELF.fetch("https://twojadomena.pl/api/admin/profile", {
+      method: "PUT",
+      headers: adminHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ logo_light_url: lightJson.url, logo_dark_url: darkJson.url }),
+    });
+    expect(saveAfterMig.status).toBe(200);
+    const savedMig = await saveAfterMig.json<{ studio_name: string; logo_light_url: string; logo_dark_url: string }>();
+    expect(savedMig.studio_name).toBe("Legacy Studio");
+    expect(savedMig.logo_light_url).toBe(lightJson.url);
+    expect(savedMig.logo_dark_url).toBe(darkJson.url);
+
+    // Cleanup
+    await env.DB.prepare("DELETE FROM site_profile WHERE id = 'main'").run();
   });
 });
