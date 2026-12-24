@@ -8,6 +8,8 @@ import os
 import platform
 import subprocess
 import sys
+import threading
+import uuid
 from pathlib import Path
 from typing import Any, Optional
 
@@ -101,6 +103,7 @@ app.add_middleware(
 
 WEB_DIR = BASE_DIR / "web"
 DEMO_SAMPLE_PATH = WEB_DIR / "demo_sample.jpg"
+_SERVER_BOOT_ID = uuid.uuid4().hex[:12]
 
 
 class FolderPathRequest(BaseModel):
@@ -142,8 +145,11 @@ def _pick_folder_native(title: str = "Wybierz folder ze zdjęciami") -> tuple[Op
     sys_name = platform.system()
     if sys_name == "Darwin":
         try:
-            script = f'POSIX path of (choose folder with prompt "{title}")'
-            out = subprocess.check_output(["osascript", "-e", script], text=True, timeout=120).strip()
+            safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
+            script = f'POSIX path of (choose folder with prompt "{safe_title}")'
+            out = subprocess.check_output(
+                ["osascript", "-e", "activate", "-e", script], text=True, timeout=120
+            ).strip()
             return (out or None), True
         except subprocess.CalledProcessError:
             # Użytkownik kliknął Anuluj w natywnym oknie macOS
@@ -218,6 +224,7 @@ def api_system_info() -> dict[str, Any]:
         "version": rel["version"],
         "release_date": rel["release_date"],
         "commit_sha": rel["commit_sha"],
+        "boot_id": _SERVER_BOOT_ID,
         "os": f"{platform.system()} {platform.release()}",
         "python": platform.python_version(),
         "compute_device": detect_compute_device(),
@@ -463,6 +470,7 @@ def api_check_update():
 def api_apply_update(auto_restart: bool = Query(default=True)):
     try:
         res = apply_update()
+        res["boot_id"] = _SERVER_BOOT_ID
         if auto_restart and not os.environ.get("PYTEST_CURRENT_TEST"):
             schedule_self_restart(delay_sec=0.8)
         else:
@@ -470,6 +478,43 @@ def api_apply_update(auto_restart: bool = Query(default=True)):
         return res
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/app/focus")
+def api_focus_app():
+    """Wyciąga działające natywne okno macOS na wierzch (w tym zminimalizowane) bez uprawnień System Events."""
+    is_desktop = os.environ.get("JEZYK_DESKTOP_MODE") == "1"
+    if sys.platform == "darwin" and is_desktop:
+        try:
+            from PyObjCTools import AppHelper  # type: ignore
+
+            done = threading.Event()
+            focused_flag = {"ok": False}
+
+            def _bring_front() -> None:
+                try:
+                    from AppKit import NSApplication  # type: ignore
+
+                    ns_app = NSApplication.sharedApplication()
+                    wins = list(ns_app.windows() or [])
+                    if wins:
+                        ns_app.activateIgnoringOtherApps_(True)
+                        for win in wins:
+                            if hasattr(win, "isMiniaturized") and win.isMiniaturized():
+                                win.deminiaturize_(None)
+                            win.makeKeyAndOrderFront_(None)
+                        focused_flag["ok"] = True
+                except Exception:
+                    pass
+                finally:
+                    done.set()
+
+            AppHelper.callAfter(_bring_front)
+            done.wait(1.0)
+            return {"focused": focused_flag["ok"], "desktop": True}
+        except Exception:
+            return {"focused": False, "desktop": True}
+    return {"focused": False, "desktop": is_desktop}
 
 
 @app.delete("/api/profiles/{profile_id}")

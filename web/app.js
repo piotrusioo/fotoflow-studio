@@ -3871,16 +3871,29 @@ $('btn-gdrive-disconnect').addEventListener('click', async () => {
 
 /* --- Aktualizacje z GitHub (1 klik + auto-restart, Git lub ZIP) --- */
 
-async function waitForServerAndReload(maxAttempts = 25) {
+async function waitForServerAndReload(previousBootId = null, maxAttempts = 30) {
+  let sawDown = false;
   for (let i = 0; i < maxAttempts; i++) {
-    await new Promise((r) => setTimeout(r, 900));
+    await new Promise((r) => setTimeout(r, 800));
     try {
       const res = await fetch('/api/system', { cache: 'no-store' });
       if (res.ok) {
-        location.reload();
-        return;
+        const data = await res.json().catch(() => null);
+        if (previousBootId && data && data.boot_id) {
+          if (data.boot_id !== previousBootId) {
+            location.reload();
+            return;
+          }
+          continue;
+        }
+        if (sawDown || i >= 3) {
+          location.reload();
+          return;
+        }
       }
-    } catch (_) {}
+    } catch (_) {
+      sawDown = true;
+    }
   }
   showToast('Zaktualizowano — uruchom program ponownie.');
 }
@@ -3959,7 +3972,7 @@ async function triggerAppUpdate() {
     if ($('update-banner')) $('update-banner').style.display = 'none';
     if (up.restarting) {
       showToast(`Zaktualizowano do ${up.commit || 'najnowszej wersji'}! Restartuję jeżyk...`);
-      await waitForServerAndReload();
+      await waitForServerAndReload(up.boot_id || null);
     } else {
       showToast(`Zaktualizowano do ${up.commit || 'najnowszej wersji'}!`);
       if (btn) {

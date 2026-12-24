@@ -10,26 +10,23 @@
 
 ---
 
-## Instalacja na Macu (macOS) — krok po kroku
+## Instalacja / naprawa na Macu (macOS) — 1 komenda (zalecane)
 
-### 1. Zainstaluj Pythona (tylko raz)
-1. Wejdź na: https://www.python.org/downloads/macos/
-2. Pobierz i zainstaluj **Python 3.12** (`macOS 64-bit universal2 installer`).
-3. Po instalacji otwórz folder Pythona i kliknij dwukrotnie **`Install Certificates.command`**.
+Otwórz **Terminal**, wklej poniższą komendę i zatwierdź (`Enter` lub `Control + M`):
 
-### 2. Pobierz program
-- **Opcja A — 1 kliknięcie (ZIP, bez logowania, aktualizacje też działają):**
-  **[Pobierz jeżyk (ZIP)](https://github.com/piotrusioo/jezyk/archive/refs/heads/main.zip)** → rozpakuj i przenieś folder np. do katalogu domowego.
-- **Opcja B — klon Git (Terminal — kliknij ikonę kopiowania):**
-  ```bash
-  cd ~ && git clone https://github.com/piotrusioo/jezyk.git
-  ```
+```bash
+curl -fsSL https://raw.githubusercontent.com/piotrusioo/jezyk/main/install_macos.sh | bash
+```
 
-### 3. Utwórz ikonę programu `jeżyk.app`
-1. Otwórz pobrany folder i kliknij **prawym przyciskiem** na **`utworz_skrot_macos.command`** → **`Otwórz`** → **`Otwórz`**.
-   *(Jeśli macOS zablokuje uruchomienie pliku z ZIP-a, otwórz Terminal, wpisz `chmod +x ` + spacja, przeciągnij plik `utworz_skrot_macos.command` do okna i wciśnij `Enter` — potem uruchom go dwuklikiem.)*
-2. Poczekaj **1–2 minuty** na jednorazowe pobranie bibliotek.
-3. Na Biurku pojawi się **`jeżyk.app`** ze złotym logo — **przeciągnij ją do Docka**. Od teraz uruchamia się jak zwykły program w osobnym oknie, **bez czarnego okna Terminala**.
+Komenda automatycznie:
+- pobierze/zaktualizuje najnowszą wersję **jeżyk** do `~/jezyk` (z zachowaniem ustawień i bazy sesji),
+- przygotuje środowisko Python (gotowe pakiety binarne — bez zawieszania się na kompilacji i z działającymi certyfikatami HTTPS do auto-aktualizacji),
+- usunie blokady Gatekeepera, zbuduje i podpisze lokalnie **`jeżyk.app`** ze złotą ikoną na **Biurku** oraz od razu uruchomi program.
+
+### Instalacja ręczna (opcjonalna)
+1. Zainstaluj **Python 3.12** z https://www.python.org/downloads/macos/ (lub `brew install python@3.12`).
+2. Pobierz **[jeżyk (ZIP)](https://github.com/piotrusioo/jezyk/archive/refs/heads/main.zip)** (albo `git clone https://github.com/piotrusioo/jezyk.git ~/jezyk`).
+3. W folderze uruchom `bash utworz_skrot_macos.command` — na Biurku pojawi się **`jeżyk.app`** ze złotym logo (możesz ją przeciągnąć do Docka).
 
 ---
 
