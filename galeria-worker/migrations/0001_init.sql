@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS galleries (
   studio_session_id TEXT DEFAULT NULL,
   client_note TEXT NOT NULL DEFAULT '',
   selection_submitted_at TEXT DEFAULT NULL,
+  views_count INTEGER NOT NULL DEFAULT 0,
+  downloads_count INTEGER NOT NULL DEFAULT 0,
+  last_viewed_at TEXT DEFAULT NULL,
+  last_downloaded_at TEXT DEFAULT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -55,6 +59,7 @@ CREATE TABLE IF NOT EXISTS photos (
   r2_full_key TEXT NOT NULL,
   r2_thumb_key TEXT NOT NULL,
   sha256 TEXT NOT NULL DEFAULT '',
+  downloads_count INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   FOREIGN KEY (gallery_slug) REFERENCES galleries(slug) ON DELETE CASCADE
 );

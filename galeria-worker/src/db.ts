@@ -58,6 +58,10 @@ export interface GalleryRow {
   studio_session_id: string | null;
   client_note: string;
   selection_submitted_at: string | null;
+  views_count?: number;
+  downloads_count?: number;
+  last_viewed_at?: string | null;
+  last_downloaded_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -77,6 +81,7 @@ export interface PhotoRow {
   r2_full_key: string;
   r2_thumb_key: string;
   sha256: string;
+  downloads_count?: number;
   created_at: string;
 }
 
@@ -380,4 +385,61 @@ export function computeSelectionSummary(selectedCount: number): {
   return {
     selected_count: Math.max(0, Number(selectedCount || 0)),
   };
+}
+
+const ensuredStatsDbs = new WeakSet<D1Database>();
+
+export async function ensureStatsSchema(db: D1Database): Promise<void> {
+  if (ensuredStatsDbs.has(db)) return;
+  const [gInfo, pInfo] = await Promise.all([
+    db.prepare("PRAGMA table_info(galleries)").all<{ name: string }>(),
+    db.prepare("PRAGMA table_info(photos)").all<{ name: string }>(),
+  ]);
+  const gCols = new Set((gInfo.results || []).map((c) => c.name));
+  const pCols = new Set((pInfo.results || []).map((c) => c.name));
+
+  const alters: string[] = [];
+  if (gCols.size > 0) {
+    if (!gCols.has("views_count")) alters.push("ALTER TABLE galleries ADD COLUMN views_count INTEGER NOT NULL DEFAULT 0");
+    if (!gCols.has("downloads_count")) alters.push("ALTER TABLE galleries ADD COLUMN downloads_count INTEGER NOT NULL DEFAULT 0");
+    if (!gCols.has("last_viewed_at")) alters.push("ALTER TABLE galleries ADD COLUMN last_viewed_at TEXT DEFAULT NULL");
+    if (!gCols.has("last_downloaded_at")) alters.push("ALTER TABLE galleries ADD COLUMN last_downloaded_at TEXT DEFAULT NULL");
+  }
+  if (pCols.size > 0) {
+    if (!pCols.has("downloads_count")) alters.push("ALTER TABLE photos ADD COLUMN downloads_count INTEGER NOT NULL DEFAULT 0");
+  }
+
+  for (const sql of alters) {
+    try {
+      await db.prepare(sql).run();
+    } catch (err) {
+      const msg = String(err instanceof Error ? err.message : err).toLowerCase();
+      if (!msg.includes("duplicate column")) throw err;
+    }
+  }
+  ensuredStatsDbs.add(db);
+}
+
+export async function recordGalleryView(db: D1Database, slug: string): Promise<void> {
+  await db
+    .prepare("UPDATE galleries SET views_count = COALESCE(views_count, 0) + 1, last_viewed_at = ? WHERE slug = ?")
+    .bind(nowIso(), slug)
+    .run();
+}
+
+export async function recordGalleryDownload(
+  db: D1Database,
+  slug: string,
+  photoId?: string | null
+): Promise<void> {
+  await db
+    .prepare("UPDATE galleries SET downloads_count = COALESCE(downloads_count, 0) + 1, last_downloaded_at = ? WHERE slug = ?")
+    .bind(nowIso(), slug)
+    .run();
+  if (photoId) {
+    await db
+      .prepare("UPDATE photos SET downloads_count = COALESCE(downloads_count, 0) + 1 WHERE id = ? AND gallery_slug = ?")
+      .bind(photoId, slug)
+      .run();
+  }
 }

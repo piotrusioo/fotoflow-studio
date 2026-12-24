@@ -306,9 +306,34 @@ describe("jeżyk Galeria + Portfolio Worker", () => {
     const detailAfterCover = await SELF.fetch("https://twojadomena.pl/api/admin/galleries/sesja-slubna", {
       headers: adminHeaders(),
     });
-    const detailJson = await detailAfterCover.json<{ photos: Array<{ id: string; is_cover: boolean }> }>();
+    const detailJson = await detailAfterCover.json<{
+      gallery: {
+        views_count: number;
+        downloads_count: number;
+        last_viewed_at: string | null;
+        last_downloaded_at: string | null;
+      };
+      photos: Array<{ id: string; is_cover: boolean; downloads_count: number }>;
+    }>();
     expect(detailJson.photos.find((p) => p.id === uploadedIds[1])?.is_cover).toBe(true);
     expect(detailJson.photos.find((p) => p.id === uploadedIds[0])?.is_cover).toBe(false);
+    // Visit & download counters (unlockedRes + enabledPage = 2 views; singleDl + full zip + fav zip + sub fav zip = 4 downloads)
+    expect(detailJson.gallery.views_count).toBeGreaterThanOrEqual(2);
+    expect(detailJson.gallery.last_viewed_at).toBeTruthy();
+    expect(detailJson.gallery.downloads_count).toBeGreaterThanOrEqual(4);
+    expect(detailJson.gallery.last_downloaded_at).toBeTruthy();
+    expect(detailJson.photos.find((p) => p.id === uploadedIds[0])?.downloads_count).toBeGreaterThanOrEqual(1);
+
+    const listStatsRes = await SELF.fetch("https://twojadomena.pl/api/admin/galleries", {
+      headers: adminHeaders(),
+    });
+    expect(listStatsRes.status).toBe(200);
+    const listStatsJson = await listStatsRes.json<{
+      galleries: Array<{ slug: string; views_count: number; downloads_count: number }>;
+    }>();
+    const targetStat = listStatsJson.galleries.find((g) => g.slug === "sesja-slubna");
+    expect(targetStat?.views_count).toBeGreaterThanOrEqual(2);
+    expect(targetStat?.downloads_count).toBeGreaterThanOrEqual(4);
 
     // Public site asset upload (Hero / portfolio) stored in R2 and served via /api/site/assets/:name
     const heroBytes = new TextEncoder().encode("JEZYK_HERO_TEST_BYTES");

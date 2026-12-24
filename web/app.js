@@ -2892,6 +2892,32 @@ function formatPlRemainingDays(days) {
   return { label: `● ${verb} ${days} ${unit}`, cls: 'days-ok', status: 'active' };
 }
 
+function formatPlViews(n) {
+  const v = Math.max(0, Number(n || 0));
+  if (v === 1) return '1 odwiedzina';
+  const mod10 = v % 10;
+  const mod100 = v % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${v} odwiedziny`;
+  return `${v} odwiedzin`;
+}
+
+function formatPlDownloads(n) {
+  const v = Math.max(0, Number(n || 0));
+  if (v === 1) return '1 pobranie';
+  const mod10 = v % 10;
+  const mod100 = v % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${v} pobrania`;
+  return `${v} pobrań`;
+}
+
+function formatPlDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (x) => String(x).padStart(2, '0');
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function computeGalleryLifespanPct(createdAt, expiresAt, daysLeft) {
   if (daysLeft === null || !expiresAt) return null;
   if (daysLeft < 0) return 0;
@@ -3008,6 +3034,8 @@ function renderJezykGaleriaList() {
   let expiringCnt = 0;
   let expiredCnt = 0;
   let totalPhotos = 0;
+  let totalViews = 0;
+  let totalDownloads = 0;
   const enriched = all.map((g) => {
     const daysLeft = computeGalleryDaysRemaining(g);
     const meta = formatPlRemainingDays(daysLeft);
@@ -3019,6 +3047,8 @@ function renderJezykGaleriaList() {
       if (meta.status === 'expiring') expiringCnt += 1;
     }
     totalPhotos += Number(g.photo_count || 0);
+    totalViews += Number(g.views_count || 0);
+    totalDownloads += Number(g.downloads_count || 0);
     return { g, daysLeft, meta, createdIso, expIso };
   });
 
@@ -3027,7 +3057,7 @@ function renderJezykGaleriaList() {
       <div class="kpi-card" style="--stagger-i:0"><span>Aktywne galerie</span><strong style="color:#82d194;">${activeCnt}</strong><small>z ${all.length} wygenerowanych</small></div>
       <div class="kpi-card" style="--stagger-i:1"><span>Wygasają ≤ 14 dni</span><strong style="color:${expiringCnt > 0 ? '#ecc06d' : 'var(--text-main)'};">${expiringCnt}</strong><small>wymagają uwagi lub przedłużenia</small></div>
       <div class="kpi-card" style="--stagger-i:2"><span>Wygasłe</span><strong style="color:${expiredCnt > 0 ? '#e48478' : 'var(--text-main)'};">${expiredCnt}</strong><small>możesz przedłużyć lub usunąć</small></div>
-      <div class="kpi-card" style="--stagger-i:3"><span>Zdjęć online</span><strong>${totalPhotos.toLocaleString('pl-PL')}</strong><small>Cloudflare R2 · 0 zł transferu</small></div>
+      <div class="kpi-card" style="--stagger-i:3"><span>Zdjęć online</span><strong>${totalPhotos.toLocaleString('pl-PL')}</strong><small>👁 ${totalViews.toLocaleString('pl-PL')} odwiedzin · ↓ ${totalDownloads.toLocaleString('pl-PL')} pobrań</small></div>
     `;
   }
 
@@ -3078,6 +3108,10 @@ function renderJezykGaleriaList() {
     const rowCls = meta.status === 'expired' ? ' is-expired' : (meta.status === 'expiring' ? ' is-expiring' : '');
     const pwPill = g.has_password ? '<span class="jg-pill subtle" title="Galeria zabezpieczona hasłem dla klienta">🔑 Hasło</span>' : '';
     const favCount = Number(g.selected_count || 0);
+    const views = Number(g.views_count || 0);
+    const downloads = Number(g.downloads_count || 0);
+    const viewTitle = g.last_viewed_at ? `Ostatnia wizyta: ${formatPlDateTime(g.last_viewed_at)}` : 'Brak wizyt klientów';
+    const dlTitle = g.last_downloaded_at ? `Ostatnie pobranie: ${formatPlDateTime(g.last_downloaded_at)}` : 'Brak pobrań';
 
     return `<div class="jg-gal-row${rowCls}" data-slug="${escapeHtml(g.slug)}">
       <div class="jg-gal-meta">
@@ -3093,7 +3127,7 @@ function renderJezykGaleriaList() {
         </div>
         ${lifePct !== null ? `<div class="jg-life-bar" title="Pozostały czas trwania galerii (${lifePct}%)"><div class="jg-life-fill ${barCls}" style="width:${lifePct}%"></div></div>` : ''}
         <div class="jg-gal-sub">
-          ${Number(g.photo_count || 0)} zdjęć · ♥ ${favCount} ulubionych${g.event_date ? ` · Data sesji: ${escapeHtml(formatPlDate(extractIsoDate(g.event_date)) || g.event_date)}` : ''}
+          ${Number(g.photo_count || 0)} zdjęć · ♥ ${favCount} ulubionych · <span title="${escapeHtml(viewTitle)}">👁 ${escapeHtml(formatPlViews(views))}</span> · <span title="${escapeHtml(dlTitle)}">↓ ${escapeHtml(formatPlDownloads(downloads))}</span>${g.event_date ? ` · Data sesji: ${escapeHtml(formatPlDate(extractIsoDate(g.event_date)) || g.event_date)}` : ''}
         </div>
       </div>
       <div class="jg-gal-actions">
@@ -3292,10 +3326,12 @@ async function openJgCoverModal(slug) {
     }
     grid.innerHTML = photos.map((p) => {
       const thumbUrl = `/api/galeria/galleries/${encodeURIComponent(slug)}/photos/${encodeURIComponent(p.id)}/thumb`;
+      const dlCnt = Number(p.downloads_count || 0);
+      const label = dlCnt > 0 ? `${p.filename} · ↓${dlCnt}` : p.filename;
       return `<button type="button" class="jg-cover-tile${p.is_cover ? ' is-cover' : ''}" data-cover-pid="${escapeHtml(p.id)}" data-cover-fn="${escapeHtml(p.filename)}">
         <img src="${thumbUrl}" alt="${escapeHtml(p.filename)}" loading="lazy" />
         ${p.is_cover ? '<span class="jg-cover-badge">★ Okładka</span>' : ''}
-        <span class="jg-cover-name">${escapeHtml(p.filename)}</span>
+        <span class="jg-cover-name">${escapeHtml(label)}</span>
       </button>`;
     }).join('');
   } catch (err) {

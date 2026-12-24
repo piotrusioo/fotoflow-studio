@@ -12,6 +12,7 @@ import {
 import {
   computeDaysRemaining,
   computeSelectionSummary,
+  ensureStatsSchema,
   findGalleryBySlugOrCode,
   getGalleryBySlug,
   getSiteProfile,
@@ -19,6 +20,8 @@ import {
   listGalleryPhotos,
   listGallerySelectionIds,
   nowIso,
+  recordGalleryDownload,
+  recordGalleryView,
   upsertSiteProfile,
   type GalleryRow,
   type PhotoRow,
@@ -161,6 +164,10 @@ async function handleGalleryPage(
     listGallerySelectionIds(env.DB, gallery.slug),
   ]);
 
+  if (!(await isAdminAuthorized(request, env))) {
+    await recordGalleryView(env.DB, gallery.slug);
+  }
+
   return htmlResponse(renderClientGallery(gallery, photos, selectedIds, profile), 200, noIndexHeaders);
 }
 
@@ -291,6 +298,7 @@ async function handleClientGalleryApi(
       }
       const obj = await env.PHOTOS.get(photo.r2_full_key);
       if (!obj) return jsonResponse({ error: "Plik niedostępny w pamięci R2." }, 404, noIndex);
+      await recordGalleryDownload(env.DB, gallery.slug, photo.id);
       return streamR2Image(obj, "image/jpeg", "private, max-age=300", photo.filename);
     }
 
@@ -329,6 +337,8 @@ async function handleClientGalleryApi(
       }))
     );
     ctx.waitUntil(done);
+
+    await recordGalleryDownload(env.DB, gallery.slug);
 
     const zipName = sanitizeHeaderFilename(`${gallery.slug}${only === "favorites" ? "-wybrane" : ""}.zip`);
     return new Response(readable, {
@@ -509,6 +519,10 @@ async function handleAdminApi(
         selection_submitted_at: g.selection_submitted_at,
         photo_count: Number(g.photo_count || 0),
         selected_count: sum.selected_count,
+        views_count: Number(g.views_count || 0),
+        downloads_count: Number(g.downloads_count || 0),
+        last_viewed_at: g.last_viewed_at || null,
+        last_downloaded_at: g.last_downloaded_at || null,
         public_url: galleryPublicUrl(url, g.slug, env),
         created_at: g.created_at,
         updated_at: g.updated_at,
@@ -662,6 +676,10 @@ async function handleAdminApi(
         studio_session_id: gallery.studio_session_id,
         client_note: gallery.client_note,
         selection_submitted_at: gallery.selection_submitted_at,
+        views_count: Number(gallery.views_count || 0),
+        downloads_count: Number(gallery.downloads_count || 0),
+        last_viewed_at: gallery.last_viewed_at || null,
+        last_downloaded_at: gallery.last_downloaded_at || null,
         created_at: gallery.created_at,
         updated_at: gallery.updated_at,
         public_url: galleryPublicUrl(url, slug, env),
@@ -675,6 +693,7 @@ async function handleAdminApi(
         sort_order: p.sort_order,
         size_bytes: p.size_bytes,
         sha256: p.sha256,
+        downloads_count: Number(p.downloads_count || 0),
       })),
       selection: {
         selected_ids: selectedIds,
@@ -972,6 +991,9 @@ export default {
       if (path === "/api/health") {
         return jsonResponse({ ok: true, service: "jezyk-galeria", version: WORKER_VERSION });
       }
+
+      // Ensure stats columns exist on older live D1 databases (cached per isolate)
+      await ensureStatsSchema(env.DB);
 
       // Admin API
       if (path.startsWith("/api/admin/")) {

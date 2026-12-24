@@ -637,3 +637,7 @@ def test_cover_picker_and_site_profile_markers():
     assert "data-jg-cover=" in app_js
     assert "function openJgCoverModal" in app_js
     assert "function loadJezykSiteProfile" in app_js
+    assert "function formatPlViews" in app_js
+    assert "function formatPlDownloads" in app_js
+    assert "views_count" in app_js
+    assert "downloads_count" in app_js
