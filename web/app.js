@@ -4017,8 +4017,9 @@ async function initApp() {
     const pill = $('app-version-pill');
     if (pill && sys.version) {
       const dt = sys.release_date ? ` · ${formatPlDate(sys.release_date)}` : '';
+      const sha = sys.commit_sha ? ` · #${sys.commit_sha}` : '';
       pill.textContent = `v${sys.version}${dt}`;
-      pill.title = `jeżyk v${sys.version}${dt}`;
+      pill.title = `jeżyk v${sys.version}${dt}${sha}`;
     }
     state.demoSamplePath = sys.demo_sample_path || null;
     updateGdriveUI(sys.gdrive);

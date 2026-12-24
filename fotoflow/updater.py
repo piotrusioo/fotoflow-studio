@@ -73,6 +73,39 @@ def _write_saved_sha(base_dir: Path, sha: str) -> None:
         logger.debug("Nie udało się zapisać .version_sha: %s", exc)
 
 
+def get_runtime_release_info(base_dir: Path = BASE_DIR) -> dict[str, str]:
+    """Zwraca numer wersji, datę oraz skrócony hash aktualnego commita (Git lub fallback dla ZIP)."""
+    release_date = __release_date__
+    commit_sha = _read_saved_sha(base_dir)[:7]
+    if _is_git_repo(base_dir):
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(base_dir), "log", "-1", "--format=%cs|%h"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=3,
+                check=False,
+            )
+            out = (proc.stdout or "").strip()
+            if proc.returncode == 0 and "|" in out:
+                cs, sha = out.split("|", 1)
+                cs = cs.strip()
+                sha = sha.strip()
+                if cs:
+                    release_date = cs
+                if sha:
+                    commit_sha = sha[:7]
+        except Exception as exc:
+            logger.debug("Nie udało się odczytać daty/hasha z git: %s", exc)
+    return {
+        "version": __version__,
+        "release_date": release_date,
+        "commit_sha": commit_sha,
+    }
+
+
 def _fetch_remote_commit_api(timeout: int = 10) -> tuple[str, str, str]:
     req = urllib.request.Request(
         GITHUB_API_COMMIT,

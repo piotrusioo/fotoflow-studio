@@ -84,7 +84,7 @@ from .style_profile import (
     get_profile,
     list_profiles,
 )
-from .updater import apply_update, check_for_updates, schedule_self_restart
+from .updater import apply_update, check_for_updates, get_runtime_release_info, schedule_self_restart
 
 logger = logging.getLogger(__name__)
 
@@ -212,10 +212,12 @@ def _open_path_in_os(path: Path) -> bool:
 
 @app.get("/api/system")
 def api_system_info() -> dict[str, Any]:
+    rel = get_runtime_release_info()
     return {
         "app_name": APP_NAME,
-        "version": __version__,
-        "release_date": __release_date__,
+        "version": rel["version"],
+        "release_date": rel["release_date"],
+        "commit_sha": rel["commit_sha"],
         "os": f"{platform.system()} {platform.release()}",
         "python": platform.python_version(),
         "compute_device": detect_compute_device(),
